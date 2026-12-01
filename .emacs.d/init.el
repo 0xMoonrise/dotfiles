@@ -3,6 +3,10 @@
 ;;; Emacs configuration entry point.
 ;;; Code:
 
+(add-hook 'tty-setup-hook
+          (lambda ()
+            (send-string-to-terminal "\e[?1004l")))
+
 (setq load-prefer-newer t
       read-process-output-max (* 1024 1024))
 

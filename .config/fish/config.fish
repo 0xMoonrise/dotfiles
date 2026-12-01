@@ -1,4 +1,5 @@
 # Main fish settings
+fzf --fish | source
 set fish_greeting ""
 
 function fish_prompt
@@ -19,7 +20,7 @@ function fish_prompt
         case server-01
             set_color red
         case '*'
-            set_color yellow
+            set_color purple
     end
     echo -n "$hostname"
     set_color normal
