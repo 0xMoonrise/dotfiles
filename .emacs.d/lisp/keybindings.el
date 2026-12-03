@@ -64,7 +64,6 @@ wraps in `with-eval-after-load' for the corresponding feature."
   ("C-x s" . xref-find-references)
   ("C-x l" . (lambda () (interactive) (switch-to-buffer (other-buffer))))
   ("C-x q" . delete-window)
-  ("C-x c" . my/org-src-block-copy-osc52)
 
   ("C-c a" . consult-buffer)
   ("C-c d" . consult-goto-line)
@@ -98,6 +97,7 @@ wraps in `with-eval-after-load' for the corresponding feature."
   ("C-c i"   . org-insert-item)
   ("C-c s"   . org-insert-heading)
   ("C-c d"   . insert-org-date-with-brackets)
+  ("C-x c"   . my/org-src-block-copy-osc52)
   ("C-c w"   . org-meta-return)
   ("C-l"     . org-insert-link)
   ("C-c RET" . org-insert-entry)

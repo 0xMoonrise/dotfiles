@@ -231,17 +231,30 @@ when running under a graphical display."
 ;;;  OSC 52
 (require 'org-element)
 
+(defun my/org-noweb-substitute-properties (str)
+  "Replace `<<name>>' in STR with the value of `#+PROPERTY: name value'.
+Leave references without a matching property unchanged."
+  (replace-regexp-in-string
+   "<<\\([^<>\n]+\\)>>"
+   (lambda (m)
+     (or (save-match-data (my/org-noweb--property (substring m 2 -2)))
+         m))
+   str t t))
+
 (defun my/org-src-block-copy-osc52 ()
   "Copy the content of the `org-mode' src block at point to the clipboard.
+Resolves `:var', noweb references (via `org-babel-expand-src-block'), and
+`<<name>>' references defined with `#+PROPERTY: name value'.
 Uses OSC 52 when running in a terminal, and the normal GUI
 clipboard mechanism when running under a graphical display."
   (interactive)
   (let ((element (org-element-at-point)))
     (if (eq (org-element-type element) 'src-block)
-        (let* ((content (org-element-property :value element))
-               (content-trimmed (string-trim-right content "\n")))
+        (let* ((expanded (org-babel-expand-src-block element))
+               (resolved (my/org-noweb-substitute-properties expanded))
+               (content-trimmed (string-trim-right resolved "\n")))
           (my/clipboard-copy-smart content-trimmed)
-          (message "Copied src block content to clipboard (%d chars)"
+          (message "Copied resolved src block content to clipboard (%d chars)"
                    (length content-trimmed)))
       (message "Point is not inside a src block"))))
 
@@ -254,6 +267,73 @@ clipboard mechanism when running under a graphical display."
     (my/clipboard-copy-smart text)
     (deactivate-mark)
     (message "Copied to clipboard (%d characters)" (length text))))
+
+(defvar-local my/org-noweb--hover nil
+  "Buffer position under the mouse, or nil.")
+
+(defun my/org-noweb--sync ()
+  "Display the value at each reference, except under the mouse or cursor."
+  (dolist (ov (overlays-in (point-min) (point-max)))
+    (when (overlay-get ov 'my-noweb)
+      (let* ((beg (overlay-start ov))
+             (end (overlay-end ov))
+             (reveal (or (<= beg (point) end)
+                         (and my/org-noweb--hover
+                              (<= beg my/org-noweb--hover)
+                              (< my/org-noweb--hover end))))
+             (new (unless reveal (overlay-get ov 'my-value))))
+        (unless (eq new (overlay-get ov 'display))
+          (overlay-put ov 'display new))))))
+
+(defun my/org-noweb--property (name)
+  "Return the value of `#+PROPERTY: NAME value' in the current buffer, or nil."
+  (save-excursion
+    (save-restriction
+      (widen)
+      (goto-char (point-min))
+      (let ((case-fold-search t))
+        (when (re-search-forward
+               (format "^[ \t]*#\\+property:[ \t]+%s[ \t]+\\(.*?\\)[ \t]*$"
+                       (regexp-quote name))
+               nil t)
+          (match-string-no-properties 1))))))
+
+(defun my/org-noweb-overlays (&rest _)
+  (remove-overlays (point-min) (point-max) 'my-noweb t)
+  (save-excursion
+    (goto-char (point-min))
+    (while (re-search-forward "<<\\([^<>\n]+\\)>>" nil t)
+      (let* ((beg (match-beginning 0))
+             (end (match-end 0))
+             (val (my/org-noweb--property (match-string-no-properties 1))))
+        (when val
+          (let ((ov (make-overlay beg end)))
+            (overlay-put ov 'my-noweb t)
+            (overlay-put ov 'evaporate t)
+            (overlay-put ov 'my-value (propertize val 'face 'shadow))
+            (overlay-put ov 'display (overlay-get ov 'my-value)))))))
+  (my/org-noweb--sync))
+
+(defun my/org-noweb-hover (event)
+  (interactive "e")
+  (let* ((posn (event-start event))
+         (win (posn-window posn)))
+    (when (window-live-p win)
+      (with-current-buffer (window-buffer win)
+        (setq my/org-noweb--hover
+              (and (null (posn-area posn))
+                   (integerp (posn-point posn))
+                   (posn-point posn)))
+        (my/org-noweb--sync)))))
+
+(setq track-mouse t)
+(with-eval-after-load 'org
+  (define-key org-mode-map [mouse-movement] #'my/org-noweb-hover))
+
+(add-hook 'org-mode-hook
+          (lambda ()
+            (add-hook 'after-change-functions #'my/org-noweb-overlays nil t)
+            (add-hook 'post-command-hook #'my/org-noweb--sync nil t)))
 
 (provide 'utils)
 

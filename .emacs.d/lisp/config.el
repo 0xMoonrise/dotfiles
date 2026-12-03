@@ -17,6 +17,10 @@
   :straight nil
   :init (recentf-mode 1))
 
+(setopt auto-revert-verbose nil
+        global-auto-revert-non-file-buffers t)
+(global-auto-revert-mode 1)
+
 ;; --------------------------------------------------
 ;; Theme / Appearance
 ;; --------------------------------------------------
