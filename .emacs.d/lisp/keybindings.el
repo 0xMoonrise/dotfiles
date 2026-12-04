@@ -101,7 +101,7 @@ wraps in `with-eval-after-load' for the corresponding feature."
   ("C-c w"   . org-meta-return)
   ("C-l"     . org-insert-link)
   ("C-c RET" . org-insert-entry)
-  ("C-x RET" . org-insert-task-with-id)
+  ("C-x RET" . org-insert-journal-entry)
   ("C-j"     . completion-at-point)
   ("C-c f"   . org-mark-done-with-date)
   ("C-c 1"   . (lambda () (interactive) (org-surround "*")))

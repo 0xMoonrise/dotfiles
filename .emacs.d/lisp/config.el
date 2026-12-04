@@ -42,6 +42,8 @@
 
 (use-package org
   :straight nil
+  :hook
+  (org-mode . (lambda () (display-line-numbers-mode -1)))
   :custom
   (org-archive-location "./Archive/done.org::* Archived")
   (org-return-follows-link t)
@@ -77,6 +79,12 @@
         (append consult-buffer-filter
                 '("\\*.*\\*"))))
 
+(add-hook 'org-mode-hook
+          (lambda ()
+            (setq-local completion-in-region-function
+                        #'consult-completion-in-region))
+          90)
+
 (use-package orderless
   :custom
   (completion-styles '(orderless basic))
@@ -90,7 +98,7 @@
   (corfu-cycle t)
   (corfu-preselect 'prompt)
   (corfu-position 'point)
-  :hook ((eldoc-mode . corfu-mode))
+  :hook (eldoc-mode . corfu-mode)
   :bind
   (:map corfu-map
         ("TAB"     . corfu-next)
@@ -98,6 +106,7 @@
         ("S-TAB"   . corfu-previous)
         ([backtab] . corfu-previous)
         ("RET"     . corfu-insert)))
+
 
 (use-package corfu-terminal
   :config

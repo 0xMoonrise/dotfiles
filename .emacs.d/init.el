@@ -10,8 +10,8 @@
 (setq load-prefer-newer t
       read-process-output-max (* 1024 1024))
 
-(add-to-list 'load-path
-             (expand-file-name "lisp" user-emacs-directory))
+(add-to-list 'load-path (expand-file-name "lisp" user-emacs-directory))
+(add-to-list 'load-path (expand-file-name "lisp/custom" user-emacs-directory))
 
 (defvar bootstrap-version)
 (let ((bootstrap-file
@@ -62,7 +62,6 @@
 (tool-bar-mode -1)
 (global-display-line-numbers-mode 1)
 
-(set-default 'tab-always-indent 'complete)
 (electric-pair-mode 1)
 (electric-indent-mode -1)
 (savehist-mode 1)
@@ -70,8 +69,7 @@
 
 (add-hook 'compilation-filter-hook #'ansi-color-compilation-filter)
 
-(dolist (mode '(org-mode-hook
-                term-mode-hook
+(dolist (mode '(term-mode-hook
                 vterm-mode-hook
                 shell-mode-hook
                 treemacs-mode-hook
@@ -79,6 +77,9 @@
                 ielm-mode-hook))
   (add-hook mode (lambda() (display-line-numbers-mode 0))))
 
+(require 'utils)
+(require 'my-org)
+(require 'my-org-noweb)
 (require 'keybindings)
 (require 'config)
 
