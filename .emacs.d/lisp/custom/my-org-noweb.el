@@ -123,6 +123,16 @@ INDENT is the virtual indentation width, WIDTH the interior width."
                       'cursor t)
           (my/org-noweb--bar "│")))
 
+(defun my/org-noweb--eol-border (indent width)
+  "Put the right border at the end of the current line.
+The overlay advances with text typed at end of line, so the border
+stays after it instead of pushing new text to the right."
+  (let* ((eol (line-end-position))
+         (ov (make-overlay eol eol nil t t)))
+    (overlay-put ov 'my-noweb t)
+    (overlay-put ov 'after-string (my/org-noweb--right-border indent width))
+    ov))
+
 (defun my/org-noweb--wrap-line (indent width)
   "Wrap the current line at WIDTH columns with display-only breaks.
 Each full segment is closed with the right border and a display-only
@@ -137,8 +147,7 @@ end of line.  INDENT is the virtual indentation width."
       (while (progn (move-to-column col) (not (eolp)))
         (my/org-noweb--overlay (point) (point) 'before-string break)
         (setq col (+ col width)))
-      (let ((eol (line-end-position)))
-        (my/org-noweb--overlay eol eol 'after-string close)))))
+      (my/org-noweb--eol-border indent width))))
 
 (defun my/org-noweb--frame (beg end lang props)
   "Draw a frame around a src block.
@@ -169,9 +178,7 @@ LANG is the block language or nil.  PROPS is the property table."
         (goto-char body)
         (while (< (point) end)
           (if (<= (my/org-noweb--line-width props) width)
-              (let ((eol (line-end-position)))
-                (my/org-noweb--overlay
-                 eol eol 'after-string (my/org-noweb--right-border indent width)))
+              (my/org-noweb--eol-border indent width)
             (my/org-noweb--wrap-line indent width))
           (forward-line 1))))))
 
