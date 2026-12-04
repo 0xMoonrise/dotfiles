@@ -1,49 +1,62 @@
+# -*- mode: fish; indent-tabs-mode: nil; tab-width: 2; -*-
 # Main fish settings
-fzf --fish | source
+
+# Environment variables
 set fish_greeting ""
-
-function fish_prompt
-    set dir (basename $PWD)
-    if test $PWD = $HOME
-        set dir "~"
-    end
-    
-    echo -n "["
-    set_color green
-    echo -n "$USER"
-    set_color yellow
-    echo -n "@"
-
-    switch $hostname
-        case laptop-01
-            set_color cyan
-        case server-01
-            set_color red
-        case '*'
-            set_color purple
-    end
-    echo -n "$hostname"
-    set_color normal
-
-    echo -n " $dir]"
-    echo -n "\$ "
-end
-
 set -e GOROOT
 set -gx PATH $PATH /usr/local/go/bin
 set -gx GOPATH $HOME/go
-
-bind \cd ''
-
 set -x PKG_CONFIG_PATH /usr/local/lib/pkgconfig $PKG_CONFIG_PATH
-# quality of life aliases
+set -gx TERM xterm-256color
 
+# Aliases
 alias emacs='emacsclient --tty'
 alias emacsv='emacsclient --create-frame'
 
-# useful variables
-set -gx TERM xterm-256color
-# functions and utility code
+# Key bindings
+bind \cd ''
+
+# Functions
+
+function github-raw
+    if test (count $argv) -ne 1
+        echo "Usage: github-raw <github-url>" >&2
+        return 1
+    end
+
+    string replace -r \
+        '^https://github\.com/([^/]+)/([^/]+)/blob/([^/]+)/' \
+        'https://github.com/$1/$2/raw/refs/heads/$3/' \
+        -- $argv[1]
+end
+
+function fish_prompt
+  set dir (basename $PWD)
+  if test $PWD = $HOME
+    set dir "~"
+  end
+
+  echo -n "["
+  set_color green
+  echo -n "$USER"
+  set_color yellow
+  echo -n "@"
+
+  switch $hostname
+    case laptop-01
+      set_color cyan
+    case server-01
+      set_color red
+    case '*'
+      set_color yellow
+  end
+  echo -n "$hostname"
+  set_color normal
+
+  echo -n " $dir]"
+  echo -n "\$ "
+end
+
 function set-inet
   tmux set-option -g update-environment "INET $argv[1]"
 end
@@ -54,19 +67,6 @@ end
 
 function upload_archive
   curl -v -X POST http://localhost:8080/upload -F "file=@$argv"
-end
-
-if status is-interactive
-and not set -q TMUX
-and begin 
-    test $hostname = "server-01"
-    or not set -q SSH_CONNECTION
-    end
-    if tmux has-session -t base 2>/dev/null
-        tmux attach
-    else
-        tmux new -s base
-    end
 end
 
 function envsource
@@ -85,17 +85,85 @@ function envsource
 end
 
 function open_crypto
-  set disk "$argv[1]"
-  sudo cryptsetup luksOpen $disk vault
-  sudo mount /dev/mapper/vault /mnt/usb/  
-  sudo chown -R 1000:1000 /mnt/usb/
+    set disk $argv[1]
+
+    if test -z "$disk"
+        echo "Usage: open_crypto /dev/sdX1" >&2
+        return 1
+    end
+
+    if not test -b $disk
+        echo "Error: $disk is not a block device" >&2
+        return 1
+    end
+
+    # already open? (check the device node directly, no cryptsetup lookup needed)
+    if not test -e /dev/mapper/vault
+        sudo cryptsetup luksOpen $disk vault
+        or begin
+            echo "Error: luksOpen failed" >&2
+            return 1
+        end
+    else
+        echo "vault is already open, skipping luksOpen"
+    end
+
+    if not mountpoint -q /mnt/usb
+        sudo mkdir -p /mnt/usb
+        sudo mount /dev/mapper/vault /mnt/usb/
+        or begin
+            echo "Error: mount failed" >&2
+            return 1
+        end
+    else
+        echo "/mnt/usb is already mounted, skipping mount"
+    end
+
+    sudo chown -R 1000:1000 /mnt/usb/
 end
 
 function close_crypto
-  set disk "$argv[1]"
-  sudo umount /mnt/usb/
-  sudo cryptsetup luksClose /dev/mapper/vault
-  sudo eject $disk
+    set disk $argv[1]
+
+    if test -z "$disk"
+        echo "Usage: close_crypto /dev/sdX1" >&2
+        return 1
+    end
+
+    set base_disk (string replace -r '[0-9]+$' '' $disk)
+
+    if mountpoint -q /mnt/usb
+        sudo umount /mnt/usb/
+        or begin
+            echo "Error: umount failed (something holding the mountpoint open? check with lsof/fuser)" >&2
+            return 1
+        end
+    else
+        echo "/mnt/usb is not mounted, skipping umount"
+    end
+
+    if test -e /dev/mapper/vault
+        sudo cryptsetup luksClose /dev/mapper/vault
+        or begin
+            echo "Error: luksClose failed" >&2
+            return 1
+        end
+    else
+        echo "vault is not active, skipping luksClose"
+    end
+
+    if not test -b $base_disk
+        echo "Error: $base_disk does not exist, cannot power off" >&2
+        return 1
+    end
+
+    if test (cat /sys/block/(basename $base_disk)/removable) = "1"
+        udisksctl power-off -b $base_disk
+        or echo "Warning: power-off failed, check manually before unplugging" >&2
+    else
+        echo "Warning: $base_disk is not marked removable; the kernel won't allow power-off/eject."
+        echo "It's already unmounted and closed, so it's safe to unplug physically."
+    end
 end
 
 function ps-mem
@@ -124,15 +192,29 @@ function ps-mem
 end
 
 function get_mask
-    python3 -c 'import ipaddress,sys; print(ipaddress.IPv4Network(f"0.0.0.0/{sys.argv[1].lstrip("/")}").netmask)' $argv[1]
+  python3 -c 'import ipaddress,sys; print(ipaddress.IPv4Network(f"0.0.0.0/{sys.argv[1].lstrip("/")}").netmask)' $argv[1]
 end
 
 function get_mac
-    python3 -c "
-	import sys
-	import random
-	oui = sys.argv[1]  # reemplaza con el OUI real de tu celular
-	suffix = ':'.join(f'{random.randint(0,255):02x}' for _ in range(3))
-	print(f'{oui}:{suffix}')
-	" $argv[1]
+  python3 -c "
+  import sys
+  import random
+  oui = sys.argv[1]  # replace with your phone's actual OUI
+  suffix = ':'.join(f'{random.randint(0,255):02x}' for _ in range(3))
+  print(f'{oui}:{suffix}')
+  " $argv[1]
+end
+
+# Autostart tmux for interactive sessions
+if status is-interactive
+  and not set -q TMUX
+  and begin
+    test $hostname = "server-01"
+    or not set -q SSH_CONNECTION
+  end
+  if tmux has-session -t base 2>/dev/null
+    tmux attach
+  else
+    tmux new -s base
+  end
 end
