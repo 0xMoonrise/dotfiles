@@ -9,6 +9,9 @@
 (eval-when-compile
   (setq byte-compile-warnings '(not free-vars unresolved)))
 
+(with-eval-after-load 'ob-core
+  (setq org-babel-default-header-args:command '((:eval . "no"))))
+
 (use-package exec-path-from-shell
   :custom
   (exec-path-from-shell-variables '("PATH" "MANPATH" "GOPATH" "GOROOT"))

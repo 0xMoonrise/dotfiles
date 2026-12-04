@@ -26,7 +26,7 @@
 ;;;; Notes and journal
 
 (defun org-insert-journal-entry ()
-  "Insert a journal header: file drawer, #+title and an optional target."
+  "Insert a journal header: file drawer, #+title, #+STARTUP and an optional target."
   (interactive)
   (let ((title (string-trim (read-string "Title: ")))
         (target (string-trim (read-string "Target (empty to skip): "))))
@@ -34,7 +34,7 @@
       (user-error "Title cannot be empty"))
     (save-excursion
       (goto-char (point-min))
-      (insert (format ":PROPERTIES:\n:ID:       %s\n:CREATED:  %s\n:END:\n#+title: %s\n"
+      (insert (format ":PROPERTIES:\n:ID:       %s\n:CREATED:  %s\n:END:\n#+title: %s\n#+STARTUP: fold\n"
                       (org-id-new)
                       (format-time-string "[%Y-%m-%d %a]")
                       title))
