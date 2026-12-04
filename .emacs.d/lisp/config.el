@@ -1,15 +1,17 @@
-;;; config.el --- Core customization and packages -*- lexical-binding: t; -*-
+;;; config.el --- Packages and their configuration -*- lexical-binding: t; -*-
+
 ;;; Commentary:
-;;; UI, setup helpers, package, modes, company, LSP, themes, etc.
+;; Every package and built-in feature configured with use-package,
+;; grouped by area.
+
 ;;; Code:
 
 (eval-when-compile
   (setq byte-compile-warnings '(not free-vars unresolved)))
 
-(require 'utils)
-(require 'ansi-color)
-
 (use-package exec-path-from-shell
+  :custom
+  (exec-path-from-shell-variables '("PATH" "MANPATH" "GOPATH" "GOROOT"))
   :config
   (exec-path-from-shell-initialize))
 
@@ -17,33 +19,24 @@
   :straight nil
   :init (recentf-mode 1))
 
-(setopt auto-revert-verbose nil
-        global-auto-revert-non-file-buffers t)
-(global-auto-revert-mode 1)
+(use-package autorevert
+  :straight nil
+  :custom
+  (auto-revert-verbose nil)
+  (global-auto-revert-non-file-buffers t)
+  :config
+  (global-auto-revert-mode 1))
 
-;; --------------------------------------------------
-;; Theme / Appearance
-;; --------------------------------------------------
 (use-package sublime-themes
   :config
   (load-theme 'spolsky t)
   (set-face-background 'vertical-border "gray20")
-  (set-face-attribute 'default nil
-                      :background "black"
-                      :foreground "white")
-
+  (set-face-attribute 'default nil :background "black" :foreground "white")
   (unless (display-graphic-p)
     (set-terminal-parameter nil 'background-mode 'dark)))
 
-;; --------------------------------------------------
-;; Org mode
-;; --------------------------------------------------
-(require 'org-tempo)
-
 (use-package org
   :straight nil
-  :hook
-  (org-mode . (lambda () (display-line-numbers-mode -1)))
   :custom
   (org-archive-location "./Archive/done.org::* Archived")
   (org-return-follows-link t)
@@ -58,37 +51,30 @@
   (org-edit-src-content-indentation 0)
   (org-startup-align-all-tables t)
   (org-support-shift-select t)
+  :init
+  (defun my/org-complete-in-minibuffer ()
+    "Use Consult for in-buffer completion in this buffer."
+    (setq-local completion-in-region-function #'consult-completion-in-region))
+  (add-hook 'org-mode-hook #'my/org-complete-in-minibuffer 90)
   :config
+  (require 'org-tempo)
   (set-face-underline 'org-ellipsis nil))
 
-;; --------------------------------------------------
-;; Completion (Vertico / Consult / Corfu / Cape)
-;; --------------------------------------------------
 (use-package vertico
-  :config
-  (setq vertico-count 10)
-  (vertico-mode))
+  :custom (vertico-count 10)
+  :init (vertico-mode))
 
 (use-package marginalia
-  :init
-  (marginalia-mode))
-
-(use-package consult
-  :config
-  (setq consult-buffer-filter
-        (append consult-buffer-filter
-                '("\\*.*\\*"))))
-
-(add-hook 'org-mode-hook
-          (lambda ()
-            (setq-local completion-in-region-function
-                        #'consult-completion-in-region))
-          90)
+  :init (marginalia-mode))
 
 (use-package orderless
   :custom
   (completion-styles '(orderless basic))
   (completion-category-overrides '((file (styles basic partial-completion)))))
+
+(use-package consult
+  :config
+  (add-to-list 'consult-buffer-filter "\\*.*\\*"))
 
 (use-package corfu
   :init
@@ -107,24 +93,22 @@
         ([backtab] . corfu-previous)
         ("RET"     . corfu-insert)))
 
-
 (use-package corfu-terminal
+  :if (and (< emacs-major-version 31) (not (display-graphic-p)))
+  :after corfu
   :config
-  (unless (display-graphic-p)
-    (funcall #'corfu-terminal-mode +1)))
+  (corfu-terminal-mode 1))
 
 (use-package cape
-  :after corfu
   :init
-  (add-to-list 'completion-at-point-functions #'cape-file t))
+  (add-hook 'completion-at-point-functions #'cape-file t))
 
 (use-package yasnippet
-  :init
+  :config
   (yas-global-mode 1))
 
-;; --------------------------------------------------
-;; LSP con Eglot
-;; --------------------------------------------------
+(use-package markdown-mode)
+
 (use-package eglot
   :straight nil
   :hook ((go-mode python-mode) . eglot-ensure)
@@ -135,94 +119,85 @@
   (eglot-verbose nil)
   (eglot-ignored-server-capabilities '(:signatureHelpProvider))
   :config
-  (add-to-list 'eglot-server-programs
-               '(go-mode . ("gopls" "-v")))
+  (add-to-list 'eglot-server-programs '(go-mode . ("gopls" "-v")))
   (add-to-list 'eglot-server-programs
                '(python-mode . ("pyright-langserver" "--stdio"))))
 
-;; --------------------------------------------------
-;; Go
-;; --------------------------------------------------
-(use-package go-mode
-  :hook (go-mode . (lambda ()
-                     (setq-local tab-width 2
-                                 indent-tabs-mode t)
-                     (add-hook 'before-save-hook
-                               #'eglot-format-buffer nil t))))
+(defun my/go-mode-setup ()
+  "Tabs for indentation and format with Eglot on save."
+  (setq-local tab-width 2
+              indent-tabs-mode t)
+  (add-hook 'before-save-hook #'eglot-format-buffer nil t))
 
-;; --------------------------------------------------
-;; Python
-;; --------------------------------------------------
+(use-package go-mode
+  :hook (go-mode . my/go-mode-setup))
+
+(defun my/python-mode-setup ()
+  "Four-space indentation, no tabs."
+  (setq-local indent-tabs-mode nil
+              tab-width 4
+              python-indent-offset 4))
+
 (use-package python
   :straight nil
-  :hook (python-mode . (lambda ()
-                         (setq indent-tabs-mode nil
-                               tab-width 4
-                               python-indent-offset 4))))
+  :hook (python-mode . my/python-mode-setup))
 
 (use-package yaml-mode)
 
-;; --------------------------------------------------
-;; UI / buffers / tools
-;; --------------------------------------------------
+(use-package verb
+  :after org
+  :config
+  (add-to-list 'org-src-lang-modes '("http" . verb)))
+
+(use-package magit
+  :custom
+  (magit-display-buffer-function #'magit-display-buffer-fullframe-status-topleft-v1)
+  (magit-bury-buffer-function #'magit-restore-window-configuration))
 
 (use-package vterm
   :commands vterm
+  :custom
+  (vterm-max-scrollback 10000)
+  (vterm-buffer-name "terminal"))
+
+(use-package compile
+  :straight nil
+  :custom (compilation-scroll-output t)
+  :hook (compilation-filter . ansi-color-compilation-filter)
   :config
-  (setq vterm-max-scrollback 10000
-        vterm-buffer-name "terminal"))
+  (add-to-list 'display-buffer-alist
+               '("\\*compilation\\*"
+                 (display-buffer-reuse-window display-buffer-at-bottom)
+                 (window-height . 0.3))))
+
+(defun my/ibuffer-project-groups ()
+  "Group ibuffer by project, without the plain `Directory:' groups."
+  (setq ibuffer-filter-groups
+        (seq-remove (lambda (group) (string-match-p "^Directory:" (car group)))
+                    (ibuffer-project-generate-filter-groups)))
+  (unless (eq ibuffer-sorting-mode 'project-file-relative)
+    (ibuffer-do-sort-by-project-file-relative)))
 
 (use-package ibuffer-project
-  :straight t
-  :hook (ibuffer . (lambda ()
-                     (setq ibuffer-filter-groups
-                           (ibuffer-project-generate-filter-groups))
-                     (setq ibuffer-filter-groups
-                           (seq-remove
-                            (lambda (group)
-                              (string-match-p "^Directory:" (car group)))
-                            ibuffer-filter-groups))
-                     (unless (eq ibuffer-sorting-mode 'project-file-relative)
-                       (ibuffer-do-sort-by-project-file-relative)))))
-
-(use-package magit
-  :demand t
-  :config
-  (setq magit-display-buffer-function 'magit-display-buffer-fullframe-status-topleft-v1
-        magit-bury-buffer-function    'magit-restore-window-configuration)
-)
+  :hook (ibuffer . my/ibuffer-project-groups))
 
 (use-package ido
   :straight nil
-  :config
-  (ido-mode 'buffers)
-  (setq ido-enable-flex-matching t))
+  :custom (ido-enable-flex-matching t)
+  :config (ido-mode 'buffers))
 
 (use-package dired
   :straight nil
   :bind (:map dired-mode-map
-              ("C-w" . dired-up-directory)))
-
-(use-package verb
+              ("C-w" . dired-up-directory))
   :config
-  (add-to-list 'org-src-lang-modes '("http" . verb)))
+  (put 'dired-find-alternate-file 'disabled nil))
 
 (use-package drag-stuff)
 (use-package easy-kill)
 
-(add-to-list 'display-buffer-alist
-             '("\\*compilation\\*"
-               (display-buffer-reuse-window display-buffer-at-bottom)
-               (window-height . 0.3)))
-
-(setq compilation-scroll-output t)
-
-;; --------------------------------------------------
-;; Custom
-;; --------------------------------------------------
-(load-file "~/.emacs.d/lisp/custom/nmap-mode.el")
-(load-file "~/.emacs.d/lisp/custom/command-mode.el")
+(load "nmap-mode" nil t)
+(load "command-mode" nil t)
 
 (provide 'config)
-
 ;;; config.el ends here

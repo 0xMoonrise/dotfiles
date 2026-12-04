@@ -1,17 +1,16 @@
 ;;; init.el --- Main entry for Emacs config -*- lexical-binding: t; -*-
+
 ;;; Commentary:
-;;; Emacs configuration entry point.
+;; Entry point: load path, package manager, core editor defaults,
+;; then the modules under lisp/.
+
 ;;; Code:
 
-(add-hook 'tty-setup-hook
-          (lambda ()
-            (send-string-to-terminal "\e[?1004l")))
+(dolist (dir '("lisp" "lisp/custom"))
+  (add-to-list 'load-path (expand-file-name dir user-emacs-directory)))
 
 (setq load-prefer-newer t
       read-process-output-max (* 1024 1024))
-
-(add-to-list 'load-path (expand-file-name "lisp" user-emacs-directory))
-(add-to-list 'load-path (expand-file-name "lisp/custom" user-emacs-directory))
 
 (defvar bootstrap-version)
 (let ((bootstrap-file
@@ -30,13 +29,13 @@
   (load bootstrap-file nil 'nomessage))
 
 (straight-use-package 'use-package)
-(setq straight-use-package-by-default t
-      use-package-always-demand nil)
-
+(setq straight-use-package-by-default t)
 
 (setq custom-file (expand-file-name "faces.el" user-emacs-directory))
-(when (file-exists-p custom-file)
-  (load custom-file))
+(load custom-file 'noerror 'nomessage)
+
+(add-hook 'tty-setup-hook
+          (lambda () (send-string-to-terminal "\e[?1004l")))
 
 (setq-default fill-column 80
               indent-tabs-mode nil
@@ -46,43 +45,43 @@
       scroll-conservatively 10000
       sentence-end-double-space nil)
 
+(let ((auto-save-dir "/tmp/emacs-autosaves/"))
+  (make-directory auto-save-dir t)
+  (setq auto-save-file-name-transforms `((".*" ,auto-save-dir t))))
+
 (setq create-lockfiles nil
       vc-follow-symlinks t
       backup-by-copying t
       vc-make-backup-files t
-      backup-directory-alist `(("." . "/tmp/emacs-backups")))
+      backup-directory-alist '(("." . "/tmp/emacs-backups")))
 
-(let ((auto-save-dir "/tmp/emacs-autosaves/"))
-  (unless (file-directory-p auto-save-dir)
-    (make-directory auto-save-dir t))
-  (setq auto-save-file-name-transforms
-        `((".*" ,auto-save-dir t))))
+(when (fboundp 'scroll-bar-mode) (scroll-bar-mode -1))
+(when (fboundp 'tool-bar-mode)   (tool-bar-mode -1))
 
-(scroll-bar-mode -1)
-(tool-bar-mode -1)
+(defun my/disable-line-numbers ()
+  "Turn off line numbers in the current buffer."
+  (display-line-numbers-mode -1))
+
 (global-display-line-numbers-mode 1)
+(dolist (hook '(org-mode-hook
+                completion-list-mode-hook
+                term-mode-hook
+                vterm-mode-hook
+                shell-mode-hook
+                eshell-mode-hook
+                ielm-mode-hook
+                treemacs-mode-hook))
+  (add-hook hook #'my/disable-line-numbers))
 
 (electric-pair-mode 1)
 (electric-indent-mode -1)
 (savehist-mode 1)
 (repeat-mode 1)
 
-(add-hook 'compilation-filter-hook #'ansi-color-compilation-filter)
-
-(dolist (mode '(term-mode-hook
-                vterm-mode-hook
-                shell-mode-hook
-                treemacs-mode-hook
-                eshell-mode-hook
-                ielm-mode-hook))
-  (add-hook mode (lambda() (display-line-numbers-mode 0))))
-
 (require 'utils)
 (require 'my-org)
 (require 'my-org-noweb)
 (require 'keybindings)
 (require 'config)
-
-(put 'dired-find-alternate-file 'disabled nil)
 
 ;;; init.el ends here
