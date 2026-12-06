@@ -121,10 +121,20 @@
   (eglot-sync-connect nil)
   (eglot-verbose nil)
   (eglot-ignored-server-capabilities '(:signatureHelpProvider))
+  (eglot-events-buffer-config '(:size 0 :format full))
   :config
-  (add-to-list 'eglot-server-programs '(go-mode . ("gopls" "-v")))
   (add-to-list 'eglot-server-programs
-               '(python-mode . ("pyright-langserver" "--stdio"))))
+               '(go-mode . ("env" "GOMEMLIMIT=1536MiB" "gopls")))
+  (add-to-list 'eglot-server-programs
+               '(python-mode . ("pyright-langserver" "--stdio")))
+  (setq-default eglot-workspace-configuration
+                '(:gopls (:symbolScope "workspace"
+                          :hoverKind "SynopsisDocumentation"
+                          :staticcheck :json-false
+                          :semanticTokens :json-false))))
+
+(with-eval-after-load 'jsonrpc
+  (setq jsonrpc-default-request-timeout 30))
 
 (defun my/go-mode-setup ()
   "Tabs for indentation and format with Eglot on save."
@@ -144,6 +154,8 @@
 (use-package python
   :straight nil
   :hook (python-mode . my/python-mode-setup))
+
+(use-package php-mode)
 
 (use-package yaml-mode)
 

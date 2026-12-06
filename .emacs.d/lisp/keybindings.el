@@ -30,6 +30,51 @@
   (interactive)
   (switch-to-buffer (other-buffer)))
 
+(defvar consult--buffer-display)
+(declare-function vertico-exit "vertico")
+
+(defvar my/consult-buffer-split nil
+  "Side for `my/consult-buffer' to split on: `left', `right', `above', `below'.
+When nil, switch to the buffer in the current window.")
+
+(defun my/consult-buffer-split (side)
+  "Confirm the current candidate and open it in a split on SIDE."
+  (setq my/consult-buffer-split side)
+  (if (bound-and-true-p vertico-mode)
+      (vertico-exit)
+    (exit-minibuffer)))
+
+(defun my/consult-buffer-split-left ()  "Open candidate in a left split."  (interactive) (my/consult-buffer-split 'left))
+(defun my/consult-buffer-split-right () "Open candidate in a right split." (interactive) (my/consult-buffer-split 'right))
+(defun my/consult-buffer-split-up ()    "Open candidate in a split above." (interactive) (my/consult-buffer-split 'above))
+(defun my/consult-buffer-split-down ()  "Open candidate in a split below." (interactive) (my/consult-buffer-split 'below))
+
+(defvar-keymap my/consult-buffer-map
+  :doc "Extra keymap active only during `my/consult-buffer'."
+  "C-<left>"  #'my/consult-buffer-split-left
+  "C-<right>" #'my/consult-buffer-split-right
+  "C-<up>"    #'my/consult-buffer-split-up
+  "C-<down>"  #'my/consult-buffer-split-down)
+
+(defun my/consult-buffer ()
+  "Run `consult-buffer'.
+RET switches to the buffer; C-<arrow> opens it in a split on that side."
+  (interactive)
+  (let ((my/consult-buffer-split nil)
+        (consult--buffer-display
+         (lambda (buf &rest args)
+           (if my/consult-buffer-split
+               (progn
+                 (select-window (split-window nil nil my/consult-buffer-split))
+                 (switch-to-buffer buf))
+             (apply #'switch-to-buffer buf args)))))
+    (minibuffer-with-setup-hook
+        (:append (lambda ()
+                   (use-local-map
+                    (make-composed-keymap my/consult-buffer-map
+                                          (current-local-map)))))
+      (consult-buffer))))
+
 ;;;; Global
 
 (global-unset-key (kbd "C-d"))
@@ -65,7 +110,7 @@
  ("C-p"         . my/open-file)
  ("C-q"         . save-buffers-kill-terminal)
  ("C-]"         . open-config-file)
- ("C-c a"       . consult-buffer)
+ ("C-c a"       . my/consult-buffer)
  ("C-c k"       . kill-current-buffer)
  ("C-x a"       . my/ibuffer-files)
  ("C-x l"       . my/switch-to-last-buffer)
@@ -77,9 +122,7 @@
  ("C-c <down>"  . windmove-down)
 
  ;; Code: xref, Eglot, Flymake
- ("M-d"   . xref-find-definitions)
  ("C-r"   . xref-find-definitions)
- ("M-r"   . xref-find-references)
  ("C-x s" . xref-find-references)
  ("C-x r" . xref-go-back)
  ("C-x f" . eglot-find-implementation)
@@ -113,7 +156,7 @@
  ("C-x c"   . my/org-src-block-copy-osc52)
  ("C-c RET" . org-insert-entry)
  ("C-x RET" . org-insert-journal-entry)
- ("C-c 1"   . my/org-bold)
+ ("C-b"     . my/org-bold)
  ("C-c 2"   . my/org-underline)
  ("C-c 3"   . my/org-italic))
 

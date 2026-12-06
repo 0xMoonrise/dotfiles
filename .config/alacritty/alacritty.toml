@@ -2,7 +2,6 @@
 size = 16
 
 [font.normal]
-family = "terminus"
 style = "Regular"
 
 [cursor]
