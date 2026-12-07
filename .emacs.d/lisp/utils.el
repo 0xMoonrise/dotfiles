@@ -1,16 +1,29 @@
-;;; my-funcs.el --- Interactive commands  -*- lexical-binding: t; -*-
+;;; utils.el --- Helpers, hook functions and general commands  -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;; Every personal command bound in init.el.  All of them are autoloaded:
-;; this file loads the first time one of them runs, not at startup.
-;; Org commands require Org themselves, so loading this file stays cheap.
+;; Code used by config.el and keybindings.el: clipboard, editing,
+;; navigation, buffers, config files and development helpers, plus the
+;; hook functions named in config.el.  Org commands live in
+;; my-org.el; the <<name>> overlay system in custom/my-org-noweb.el.
+;;
+;; Commands and hook functions carry autoload cookies: init.el collects
+;; them in lisp/.loaddefs.el, so this file loads on first use, not at
+;; startup.
 
 ;;; Code:
 
-(require 'my-utils)
 (require 'subr-x)
 
 ;;;; Clipboard
+
+(defun my/clipboard-copy-smart (text)
+  "Copy TEXT to the kill ring and the system clipboard.
+Uses OSC 52 in a terminal; under a graphical display `kill-new'
+already reaches the GUI clipboard."
+  (kill-new text)
+  (unless (display-graphic-p)
+    (let ((encoded (base64-encode-string (encode-coding-string text 'utf-8) t)))
+      (send-string-to-terminal (format "\e]52;c;%s\a" encoded)))))
 
 ;;;###autoload
 (defun my/copy-region-to-clipboard-osc52 (start end)
@@ -63,13 +76,6 @@
 (defun my/insert-brackets () "Insert or wrap with []." (interactive) (my/insert-pair "[]"))
 
 ;;;###autoload
-(defun my/org-bold ()      "Wrap in *bold*."      (interactive) (my/surround "*"))
-;;;###autoload
-(defun my/org-underline () "Wrap in _underline_." (interactive) (my/surround "_"))
-;;;###autoload
-(defun my/org-italic ()    "Wrap in /italic/."    (interactive) (my/surround "/"))
-
-;;;###autoload
 (defun my/select-to-end-of-line ()
   "Select from point to the end of the line."
   (interactive)
@@ -77,6 +83,12 @@
   (end-of-line))
 
 ;;;; Navigation
+
+(defun my/--goto-line (line)
+  "Move to LINE in the current buffer and recenter."
+  (goto-char (point-min))
+  (forward-line (1- line))
+  (recenter))
 
 ;;;###autoload
 (defun my/open-file (filename)
@@ -175,7 +187,33 @@ RET switches to the buffer; C-<arrow> opens it in a split on that side."
                                           (current-local-map)))))
       (consult-buffer))))
 
-;;;; Config
+;;;; Config files
+
+(defun my/--config-files ()
+  "Return an alist (NAME . PATH) of the config files.
+early-init.el, init.el and every .el under lisp/ and lisp/custom/."
+  (let* ((dir user-emacs-directory)
+         (lisp-dir (expand-file-name "lisp" dir))
+         (re "\\`[^.#].*\\.el\\'"))
+    (append
+     (mapcar (lambda (f) (cons f (expand-file-name f dir)))
+             '("early-init.el" "init.el"))
+     (mapcar (lambda (f) (cons (file-relative-name f dir) f))
+             (append (directory-files lisp-dir t re)
+                     (directory-files (expand-file-name "custom" lisp-dir) t re))))))
+
+(declare-function lm-summary "lisp-mnt")
+
+(defun my/--config-annotator (files)
+  "Return an annotation function for FILES, an alist (NAME . PATH).
+Each annotation is the file's summary line (`;;; file --- Summary')."
+  (require 'lisp-mnt)
+  (let ((width (1+ (apply #'max (mapcar (lambda (f) (length (car f))) files)))))
+    (lambda (candidate)
+      (when-let* ((path (cdr (assoc candidate files)))
+                  (summary (ignore-errors (lm-summary path))))
+        (concat (make-string (max 1 (- width (length candidate))) ?\s)
+                summary)))))
 
 ;;;###autoload
 (defun my/open-config-file ()
@@ -189,15 +227,15 @@ RET switches to the buffer; C-<arrow> opens it in a split on that side."
 
 ;;;###autoload
 (defun my/reload-config ()
-  "Reload init.el and every library in user-lisp/.
-Libraries are loaded explicitly because `require' skips features that
+  "Reload init.el and every file under lisp/, lisp/custom/ included.
+Files are loaded explicitly because `require' skips features that
 are already provided.  Reloading is best effort: removed settings and
 hooks stay active until Emacs restarts."
   (interactive)
   (load user-init-file nil t)
-  (dolist (file (directory-files (expand-file-name "user-lisp" user-emacs-directory)
-                                 t "\\`[^.#].*\\.el\\'"))
-    (load file nil t))
+  (dolist (file (cdr (my/--config-files)))  ; skip early-init.el
+    (unless (string= (car file) "init.el")
+      (load (cdr file) nil t)))
   (message "Config reloaded"))
 
 ;;;; Development
@@ -236,88 +274,57 @@ hooks stay active until Emacs restarts."
     (my/clipboard-copy-smart breakpoint)
     (message "Breakpoint copied: %s" breakpoint)))
 
-;;;; Org: dates and state
-
-(declare-function org-read-date "org")
-(declare-function org-todo "org")
-(declare-function org-set-property "org")
-(declare-function org-insert-link "ol")
-(declare-function org-id-new "org-id")
+;;;; Hook functions (named in config.el and init.el)
 
 ;;;###autoload
-(defun my/org-insert-date ()
-  "Insert an inactive date like [2026-12-04 Fri], picked from the calendar."
-  (interactive)
-  (require 'org)
-  (insert (format-time-string "[%Y-%m-%d %a]"
-                              (org-read-date nil t nil "Select date: "))))
+(defun my/disable-line-numbers ()
+  "Turn off line numbers in the current buffer."
+  (display-line-numbers-mode -1))
+
+(declare-function consult-completion-in-region "consult")
 
 ;;;###autoload
-(defun my/org-mark-done-with-date ()
-  "Mark the current entry DONE and record the date in a DONE property."
-  (interactive)
-  (require 'org)
-  (org-todo "DONE")
-  (org-set-property "DONE" (format-time-string "[%Y-%m-%d %a]")))
+(defun my/org-complete-in-minibuffer ()
+  "Use Consult for in-buffer completion in this buffer."
+  (setq-local completion-in-region-function #'consult-completion-in-region))
 
-;;;; Org: notes and journal
+(declare-function eglot-managed-p "eglot")
+(declare-function eglot-format-buffer "eglot")
 
-;;;###autoload
-(defun my/org-insert-journal-entry ()
-  "Insert a journal header: file drawer, #+title, #+STARTUP and an optional target."
-  (interactive)
-  (require 'org-id)
-  (let ((title (string-trim (read-string "Title: ")))
-        (target (string-trim (read-string "Target (empty to skip): "))))
-    (when (string-empty-p title)
-      (user-error "Title cannot be empty"))
-    (save-excursion
-      (goto-char (point-min))
-      (insert (format ":PROPERTIES:\n:ID:       %s\n:CREATED:  %s\n:END:\n#+title: %s\n#+STARTUP: fold\n"
-                      (org-id-new)
-                      (format-time-string "[%Y-%m-%d %a]")
-                      title))
-      (unless (string-empty-p target)
-        (insert (format "#+PROPERTY: target-01 %s\n" target))))))
+(defun my/--eglot-format-if-managed ()
+  "Format the buffer with Eglot, only if Eglot manages it.
+Unconditional `eglot-format-buffer' in `before-save-hook' signals an
+error, and aborts the save, while the server is not connected yet."
+  (when (and (fboundp 'eglot-managed-p) (eglot-managed-p))
+    (eglot-format-buffer)))
 
 ;;;###autoload
-(defun my/org-insert-entry ()
-  "Create Notes/NAME.org next to the current file and link to it."
-  (interactive)
-  (require 'org-id)
-  (let* ((name (string-trim (read-string "Name: ")))
-         (_ (when (string-empty-p name) (user-error "Name cannot be empty")))
-         (file (expand-file-name (format "Notes/%s.org" name)))
-         (created (format-time-string "[%Y-%m-%d %a]")))
-    (when (file-exists-p file)
-      (user-error "Note already exists: %s" file))
-    (make-directory (file-name-directory file) t)
-    (write-region
-     (format ":PROPERTIES:\n:NAME:     %s\n:ID:       %s\n:CREATED:  %s\n:END:\n"
-             name (org-id-new) created)
-     nil file)
-    (org-insert-link nil (concat "file:" (file-relative-name file))
-                     (concat created " " name))))
-
-;;;; Org: monthly log
+(defun my/go-mode-setup ()
+  "Tabs for indentation; format with Eglot on save."
+  (setq-local tab-width 2
+              indent-tabs-mode t)
+  (add-hook 'before-save-hook #'my/--eglot-format-if-managed nil t))
 
 ;;;###autoload
-(defun my/open-daily-log ()
-  "Open this month's log, adding today's heading if missing."
-  (interactive)
-  (make-directory my/log-directory t)
-  (find-file (my/--log-file))
-  (my/--log-ensure-today)
-  (save-buffer))
+(defun my/python-mode-setup ()
+  "Four-space indentation, no tabs."
+  (setq-local indent-tabs-mode nil
+              tab-width 4
+              python-indent-offset 4))
+
+(defvar ibuffer-filter-groups)
+(defvar ibuffer-sorting-mode)
+(declare-function ibuffer-project-generate-filter-groups "ibuffer-project")
+(declare-function ibuffer-do-sort-by-project-file-relative "ibuffer-project")
 
 ;;;###autoload
-(defun my/log-entry ()
-  "Insert a timestamped entry under today's heading in this month's log."
-  (interactive)
-  (my/open-daily-log)
-  (goto-char (point-max))
-  (insert (format "\n** %s " (format-time-string "%H:%M")))
-  (save-buffer))
+(defun my/ibuffer-project-groups ()
+  "Group ibuffer by project, without the plain `Directory:' groups."
+  (setq ibuffer-filter-groups
+        (seq-remove (lambda (group) (string-match-p "^Directory:" (car group)))
+                    (ibuffer-project-generate-filter-groups)))
+  (unless (eq ibuffer-sorting-mode 'project-file-relative)
+    (ibuffer-do-sort-by-project-file-relative)))
 
-(provide 'my-funcs)
-;;; my-funcs.el ends here
+(provide 'utils)
+;;; utils.el ends here

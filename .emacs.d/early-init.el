@@ -1,7 +1,7 @@
 ;;; early-init.el --- Early init  -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;; Runs before the package system, the first frame and user-lisp/.
+;; Runs before the package system and the first frame.
 ;; Only things that must happen that early live here: GC, native-comp
 ;; flags, package.el startup options and frame parameters.
 ;;

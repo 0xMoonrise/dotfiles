@@ -17,7 +17,7 @@
 (require 'org-element)
 (require 'ob-core)
 (require 'seq)
-(require 'my-utils)                     ; my/clipboard-copy-smart
+(require 'utils)                        ; my/clipboard-copy-smart
 
 ;;;; Options and faces
 
