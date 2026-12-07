@@ -268,12 +268,9 @@ Group 1 is the flag, group 2 an attached numeric value (-T4, -p80,443)."
   :group 'command-mode
   (setq-local font-lock-defaults '(command-mode-font-lock-keywords nil nil)))
 
-;; Org integration
-(defvar org-src-lang-modes)
-
-;;;###autoload
-(with-eval-after-load 'org-src
-  (add-to-list 'org-src-lang-modes '("command" . command)))
+;; Org integration: no setup needed.  Org maps a "command" src block to
+;; `command-mode' by itself (LANG -> LANG-mode), and the autoload above
+;; makes it available.
 
 (provide 'command-mode)
 ;;; command-mode.el ends here

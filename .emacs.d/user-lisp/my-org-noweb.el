@@ -17,7 +17,7 @@
 (require 'org-element)
 (require 'ob-core)
 (require 'seq)
-(require 'utils)                        ; my/clipboard-copy-smart
+(require 'my-utils)                     ; my/clipboard-copy-smart
 
 ;;;; Options and faces
 
@@ -262,6 +262,7 @@ LANG is the block language or nil.  PROPS is the property table."
 
 ;;;; Copy
 
+;;;###autoload
 (defun my/org-src-block-copy-osc52 ()
   "Copy the src block at point to the clipboard, fully resolved.
 Expands `:var' and noweb references with `org-babel-expand-src-block',
@@ -286,11 +287,13 @@ then `<<name>>' references defined as property lines."
         (add-hook 'after-change-functions #'my/org-noweb--schedule nil t)
         (add-hook 'post-command-hook #'my/org-noweb--sync nil t)
         (add-hook 'completion-at-point-functions #'my/org-noweb--capf nil t)
+        (add-hook 'org-cycle-tab-first-hook #'my/org-noweb--tab-complete nil t)
         ;; Deferred so `org-indent-mode' can set its prefixes first.
         (my/org-noweb--schedule))
     (remove-hook 'after-change-functions #'my/org-noweb--schedule t)
     (remove-hook 'post-command-hook #'my/org-noweb--sync t)
     (remove-hook 'completion-at-point-functions #'my/org-noweb--capf t)
+    (remove-hook 'org-cycle-tab-first-hook #'my/org-noweb--tab-complete t)
     (when (timerp my/org-noweb--timer)
       (cancel-timer my/org-noweb--timer)
       (setq my/org-noweb--timer nil))
@@ -305,14 +308,13 @@ then `<<name>>' references defined as property lines."
         (my/org-noweb-refresh)))))
 
 ;;;; Activation
+;; The mode is turned on from init.el (org-mode-hook); TAB completion is
+;; hooked buffer-locally by the mode itself.
 
 (with-eval-after-load 'org-indent
   (when (boundp 'org-indent-post-buffer-init-functions)
     (add-hook 'org-indent-post-buffer-init-functions
               #'my/org-noweb--after-indent)))
-
-(add-hook 'org-cycle-tab-first-hook #'my/org-noweb--tab-complete)
-(add-hook 'org-mode-hook #'my/org-noweb-mode)
 
 (provide 'my-org-noweb)
 ;;; my-org-noweb.el ends here

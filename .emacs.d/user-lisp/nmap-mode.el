@@ -122,19 +122,19 @@
 ;;;###autoload
 (define-derived-mode nmap-mode text-mode "Nmap"
   "Major mode for viewing nmap scan output with syntax highlighting."
-  (setq font-lock-defaults '(nmap-font-lock-keywords t))
-  (font-lock-mode 1))
+  (setq-local font-lock-defaults '(nmap-font-lock-keywords t)))
 
 ;; ─── File association ─────────────────────────────────────────────────────────
 
+;; One cookie per form: a cookie only covers the form right after it.
 ;;;###autoload
 (add-to-list 'auto-mode-alist '("\\.nmap\\'"  . nmap-mode))
+;;;###autoload
 (add-to-list 'auto-mode-alist '("\\.gnmap\\'" . nmap-mode))
 
 ;; ─── Org-mode integration ─────────────────────────────────────────────────────
-
-(with-eval-after-load 'org-src
-  (add-to-list 'org-src-lang-modes '("nmap" . nmap)))
+;; No setup needed: Org maps a "nmap" src block to `nmap-mode' by itself
+;; (LANG -> LANG-mode), and the autoload above makes it available.
 
 (provide 'nmap-mode)
 ;;; nmap-mode.el ends here
