@@ -14,6 +14,7 @@
 ;;;; GC during startup
 
 ;; No GC while starting; init.el sets the interactive values.
+
 (setq gc-cons-threshold most-positive-fixnum
       gc-cons-percentage 0.5)
 
@@ -80,6 +81,7 @@
 
 ;;;; Frame (before the first frame: no flicker, no resizes)
 
+(push '(font . "Adwaita Mono-11") default-frame-alist)
 (push '(tool-bar-lines . 0) default-frame-alist)
 (push '(vertical-scroll-bars) default-frame-alist)
 (setq tool-bar-mode nil

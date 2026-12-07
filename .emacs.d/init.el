@@ -23,6 +23,7 @@
 ;; Emacs 31 prepares user-lisp/ before this file.  If that didn't happen
 ;; (older Emacs, or `user-lisp-auto-scrape' set to nil), do the minimum
 ;; here so the autoloaded commands below exist.
+
 (unless (fboundp 'my/open-file)
   (let* ((dir (locate-user-emacs-file "user-lisp/"))
          (autoloads (expand-file-name ".user-lisp-autoloads.el" dir)))
@@ -109,6 +110,8 @@
   (exec-path-from-shell-initialize))
 
 ;;;; UI
+
+(setq-default line-spacing nil)
 
 (global-display-line-numbers-mode 1)
 (dolist (hook '(org-mode-hook
