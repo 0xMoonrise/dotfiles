@@ -55,7 +55,7 @@
       (user-error "Title cannot be empty"))
     (save-excursion
       (goto-char (point-min))
-      (insert (format ":PROPERTIES:\n:ID:       %s\n:CREATED:  %s\n:END:\n#+title: %s\n#+STARTUP: fold\n"
+      (insert (format ":PROPERTIES:\n:ID:       %s\n:CREATED:  %s\n:END:\n#+title: %s\n"
                       (org-id-new)
                       (format-time-string "[%Y-%m-%d %a]")
                       title))

@@ -307,6 +307,31 @@ then `<<name>>' references defined as property lines."
       (when my/org-noweb-mode
         (my/org-noweb-refresh)))))
 
+;;;###autoload
+(defun my/org-noweb-copy-property ()
+  "Choose a property with completion and copy its value to the clipboard."
+  (interactive)
+  (let ((props (my/org-noweb--properties))
+        (names nil))
+    (maphash (lambda (k _) (push k names)) props)
+    (unless names (user-error "No properties in this buffer"))
+    (setq names (nreverse names))
+    (let* ((width (apply #'max (mapcar #'string-width names)))
+           (completion-extra-properties
+            (list :annotation-function
+                  (lambda (c)
+                    (concat (make-string (- (+ width 2) (string-width c)) ?\s)
+                            (gethash c props)))))
+           (table (lambda (str pred action)
+                    (if (eq action 'metadata)
+                        '(metadata (display-sort-function . identity))
+                      (complete-with-action action names str pred))))
+           (name (completing-read "Copy property: " table nil t))
+           (value (gethash name props)))
+      (my/clipboard-copy-smart value)
+      (message "Copied %s: %s" name value))))
+
+
 ;;;; Activation
 ;; The mode is turned on from init.el (org-mode-hook); TAB completion is
 ;; hooked buffer-locally by the mode itself.

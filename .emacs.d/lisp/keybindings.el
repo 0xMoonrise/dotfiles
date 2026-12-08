@@ -87,6 +87,7 @@
  ("C-c w"   . org-meta-return)
  ("C-c d"   . my/org-insert-date)
  ("C-c f"   . my/org-mark-done-with-date)
+ ("C-c z"   . my/org-noweb-copy-property)
  ("C-l"     . org-insert-link)
  ("C-j"     . completion-at-point)
  ("C-x c"   . my/org-src-block-copy-osc52)
