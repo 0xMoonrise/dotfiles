@@ -190,17 +190,21 @@ RET switches to the buffer; C-<arrow> opens it in a split on that side."
 ;;;; Config files
 
 (defun my/--config-files ()
-  "Return an alist (NAME . PATH) of the config files.
-early-init.el, init.el and every .el under lisp/ and lisp/custom/."
-  (let* ((dir user-emacs-directory)
-         (lisp-dir (expand-file-name "lisp" dir))
-         (re "\\`[^.#].*\\.el\\'"))
-    (append
-     (mapcar (lambda (f) (cons f (expand-file-name f dir)))
-             '("early-init.el" "init.el"))
-     (mapcar (lambda (f) (cons (file-relative-name f dir) f))
-             (append (directory-files lisp-dir t re)
-                     (directory-files (expand-file-name "custom" lisp-dir) t re))))))
+  "Return an alist (NAME . PATH) of Emacs config files, sorted by NAME.
+NAME is relative to `user-emacs-directory'.  Files under lisp/custom/
+are excluded."
+  (let* ((root user-emacs-directory)
+         (excluded (directory-file-name (expand-file-name "lisp/custom" root)))
+         (top (seq-filter #'file-exists-p
+                          (mapcar (lambda (f) (expand-file-name f root))
+                                  '("early-init.el" "init.el"))))
+         (lisp (directory-files-recursively
+                (expand-file-name "lisp" root) "\\.el\\'" nil
+                (lambda (dir)
+                  (not (string= (directory-file-name dir) excluded))))))
+    (sort (mapcar (lambda (path) (cons (file-relative-name path root) path))
+                  (append top lisp))
+          (lambda (a b) (string< (car a) (car b))))))
 
 (declare-function lm-summary "lisp-mnt")
 
@@ -208,21 +212,37 @@ early-init.el, init.el and every .el under lisp/ and lisp/custom/."
   "Return an annotation function for FILES, an alist (NAME . PATH).
 Each annotation is the file's summary line (`;;; file --- Summary')."
   (require 'lisp-mnt)
-  (let ((width (1+ (apply #'max (mapcar (lambda (f) (length (car f))) files)))))
+  (let ((width (1+ (apply #'max 0 (mapcar (lambda (f) (length (car f))) files)))))
     (lambda (candidate)
       (when-let* ((path (cdr (assoc candidate files)))
                   (summary (ignore-errors (lm-summary path))))
         (concat (make-string (max 1 (- width (length candidate))) ?\s)
                 summary)))))
 
+(defun my/--config-file-hidden-p (entry)
+  "Non-nil if ENTRY (NAME . PATH) should not be offered.
+Hides files under lisp/custom/, dotfiles (e.g. .loaddefs.el) and
+generated autoload files."
+  (let ((name (car entry)))
+    (or (string-prefix-p "lisp/custom/" name)
+        (string-prefix-p "." (file-name-nondirectory name))
+        (string-match-p "\\(?:loaddefs\\|-autoloads\\)\\.el\\'" name))))
+
 ;;;###autoload
 (defun my/open-config-file ()
   "Open one of the Emacs config files, annotated with its summary."
   (interactive)
-  (let* ((files (my/--config-files))
-         (completion-extra-properties
-          (list :annotation-function (my/--config-annotator files)))
-         (choice (completing-read "Config file: " files nil t)))
+  (let* ((files (sort (seq-remove #'my/--config-file-hidden-p
+                                  (my/--config-files))
+                      (lambda (a b) (string< (car a) (car b)))))
+         (annotate (my/--config-annotator files))
+         (table (lambda (string pred action)
+                  (if (eq action 'metadata)
+                      `(metadata (display-sort-function . identity)
+                                 (cycle-sort-function . identity)
+                                 (annotation-function . ,annotate))
+                    (complete-with-action action files string pred))))
+         (choice (completing-read "Config file: " table nil t)))
     (find-file (cdr (assoc choice files)))))
 
 ;;;###autoload

@@ -69,7 +69,6 @@
  ("C-c d" . eldoc-doc-buffer)
  ("C-c p" . consult-flymake)
  ("C-c e" . flymake-show-project-diagnostics)
- ("C-c P" . flymake-show-project-diagnostics)
  ("C-c g" . my/dlv-breakpoint)
  ("C-c x" . compile)
 
