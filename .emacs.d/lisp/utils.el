@@ -36,6 +36,77 @@ already reaches the GUI clipboard."
 
 ;;;; Editing
 
+(defvar my/sed-history nil)
+(defvar my/sed--beg nil)
+(defvar my/sed--end nil)
+(defvar my/sed--orig nil)
+(defvar my/sed--target nil)
+(defvar my/sed--timer nil)
+
+(defun my/sed--run (expr text)
+  "Run `sed -E EXPR' on TEXT.  Return output, or nil if sed fails."
+  (with-temp-buffer
+    (insert text)
+    (when (zerop (call-process-region (point-min) (point-max)
+                                      "sed" t '(t nil) nil "-E" expr))
+      (buffer-string))))
+
+(defun my/sed--show (text)
+  "Replace the target region with TEXT without recording undo."
+  (with-current-buffer my/sed--target
+    (unless (string= text (buffer-substring-no-properties my/sed--beg my/sed--end))
+      (let ((inhibit-read-only t)
+            (buffer-undo-list t))
+        (save-excursion
+          (delete-region my/sed--beg my/sed--end)
+          (goto-char my/sed--beg)
+          (insert text))))))
+
+(defun my/sed--update (mb)
+  (when (buffer-live-p mb)
+    (let* ((expr (with-current-buffer mb (minibuffer-contents-no-properties)))
+           (out (and (not (string-empty-p expr))
+                     (my/sed--run expr my/sed--orig))))
+      (my/sed--show (or out my/sed--orig)))))
+
+(defun my/sed--schedule ()
+  (when (timerp my/sed--timer) (cancel-timer my/sed--timer))
+  (setq my/sed--timer
+        (run-with-idle-timer 0.15 nil #'my/sed--update (current-buffer))))
+
+;;;###autoload
+(defun my/sed (&optional expr)
+  "Apply `sed -E EXPR' to the active region or the entire buffer, 
+with live preview."
+  (interactive)
+  (let* ((beg (if (use-region-p) (region-beginning) (point-min)))
+         (end (if (use-region-p) (region-end) (point-max)))
+         (my/sed--target (current-buffer))
+         (my/sed--beg (copy-marker beg))
+         (my/sed--end (copy-marker end t))
+         (my/sed--orig (buffer-substring-no-properties beg end))
+         (modified (buffer-modified-p))
+         (ok nil))
+    (unwind-protect
+        (progn
+          (setq expr (or expr
+                         (minibuffer-with-setup-hook
+                             (lambda ()
+                               (add-hook 'post-command-hook #'my/sed--schedule nil t))
+                           (read-string "Sed: " nil 'my/sed-history))))
+          (setq ok t))
+      ;; Always restore the original, whether the user confirmed or cancelled.
+      (when (timerp my/sed--timer) (cancel-timer my/sed--timer))
+      (my/sed--show my/sed--orig)
+      (set-buffer-modified-p modified))
+    (when ok
+      (let ((out (my/sed--run expr my/sed--orig)))
+        (unless out (user-error "sed failed: %s" expr))
+        (save-excursion
+          (delete-region my/sed--beg my/sed--end)
+          (goto-char my/sed--beg)
+          (insert out))))))
+
 ;;;###autoload
 (defun my/surround (str)
   "Wrap the active region, or the word at point, in STR."

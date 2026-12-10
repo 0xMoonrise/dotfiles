@@ -33,6 +33,8 @@
  ("C-c 1"    . my/insert-parens)
  ("C-c 2"    . my/insert-braces)
  ("C-c 3"    . my/insert-brackets)
+ ("C-c w"    . duplicate-line)
+ ("C-x w"    . my/sed)
 
  ;; Navigation
  ("C-s"      . consult-line)
