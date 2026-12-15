@@ -268,6 +268,40 @@ Group 1 is the flag, group 2 an attached numeric value (-T4, -p80,443)."
   :group 'command-mode
   (setq-local font-lock-defaults '(command-mode-font-lock-keywords nil nil)))
 
+;;;; Shell dialect
+
+;; `sh-mode' calls `sh-set-shell' on every activation.  In a buffer with
+;; no file it picks the shell from $SHELL (e.g. fish) and prints
+;; "Indentation setup for shell type ...".  Org creates a temporary
+;; buffer in `command-mode' each time you press TAB in a src block, so
+;; the message showed up on every TAB and indentation followed fish
+;; rules.  While `command-mode' is starting, force `command-mode-shell'
+;; and silence those messages.
+
+(defcustom command-mode-shell "bash"
+  "Shell dialect `command-mode' uses for syntax and indentation."
+  :type 'string)
+
+(defvar command-mode--initializing nil
+  "Non-nil while `command-mode' (and its parent `sh-mode') is starting.")
+
+(defun command-mode--set-shell-advice (orig shell &rest args)
+  "Call ORIG with `command-mode-shell' and no messages during setup.
+Outside `command-mode' setup, call ORIG with SHELL and ARGS unchanged."
+  (if command-mode--initializing
+      (let ((inhibit-message t)
+            (message-log-max nil))
+        (apply orig command-mode-shell args))
+    (apply orig shell args)))
+
+(defun command-mode--init-advice (orig &rest args)
+  "Run ORIG (`command-mode') with ARGS, marking setup as in progress."
+  (let ((command-mode--initializing t))
+    (apply orig args)))
+
+(advice-add 'sh-set-shell :around #'command-mode--set-shell-advice)
+(advice-add 'command-mode :around #'command-mode--init-advice)
+
 ;; Org integration: no setup needed.  Org maps a "command" src block to
 ;; `command-mode' by itself (LANG -> LANG-mode), and the autoload above
 ;; makes it available.
