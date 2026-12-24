@@ -14,7 +14,7 @@ function fish_prompt
   echo -n "@"
 
   switch $hostname
-    case laptop-01
+    case offsec-01
       set_color cyan
     case server-01
       set_color red
