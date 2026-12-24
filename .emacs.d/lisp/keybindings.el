@@ -97,7 +97,8 @@
  ("C-x RET" . my/org-insert-journal-entry)
  ("C-b"     . my/org-bold)
  ("C-c 2"   . my/org-underline)
- ("C-c 3"   . my/org-italic))
+ ("C-c 3"   . my/org-italic)
+ ("C-c x"   . tempo-template-org-src))
 
 ;;;; Magit
 
