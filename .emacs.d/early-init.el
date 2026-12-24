@@ -39,22 +39,37 @@
   (or my-cpu-architecture-type (my-detect-architecture))
   "Effective architecture used for native compilation.")
 
+(defun my-detect-x86-microarchitecture ()
+  "Return the GCC -march value for this x86 CPU, or nil if unknown."
+  (when (file-readable-p "/proc/cpuinfo")
+    (with-temp-buffer
+      (insert-file-contents "/proc/cpuinfo")
+      (when (re-search-forward "^model name[ \t]*: \\(.*\\)$" nil t)
+        (let ((model (match-string 1)))
+          (cond
+           ;; E15 Gen 2
+           ((string-match-p "11th Gen Intel.* i[357]-11[0-9]+G[47]" model)
+            "tigerlake")
+           ;; T495s (Zen+; GCC has no separate name for it)
+           ((string-match-p "AMD Ryzen.* 3[57]00U" model)
+            "znver1")))))))
+
 (defvar my-cpu-microarchitecture
   (pcase my-effective-architecture
     ('arm    "cortex-a76+crc+crypto")
-    ('x86_64 "tigerlake")
-    (_       "native"))
-  "CPU microarchitecture for compiler optimizations.")
+    ('x86_64 (my-detect-x86-microarchitecture)))
+  "CPU microarchitecture for native compilation, or nil for generic code.")
 
 (setq native-comp-compiler-options
-      (list "-O2"
-            (pcase my-effective-architecture
-              ('arm    (format "-mcpu=%s" my-cpu-microarchitecture))
-              ('x86_64 (format "-march=%s" my-cpu-microarchitecture))
-              (_       (format "-mtune=%s" my-cpu-microarchitecture)))
-            "-g0"
-            "-fno-omit-frame-pointer"
-            "-fno-finite-math-only"))
+      `("-O2"
+        ,@(when my-cpu-microarchitecture
+            (list (format (if (eq my-effective-architecture 'arm)
+                              "-mcpu=%s"
+                            "-march=%s")
+                          my-cpu-microarchitecture)))
+        "-g0"
+        "-fno-omit-frame-pointer"
+        "-fno-finite-math-only"))
 
 (setq native-comp-driver-options
       '("-Wl,-z,pack-relative-relocs" "-Wl,-O2" "-Wl,--as-needed"))
