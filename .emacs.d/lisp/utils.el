@@ -417,5 +417,33 @@ error, and aborts the save, while the server is not connected yet."
   (unless (eq ibuffer-sorting-mode 'project-file-relative)
     (ibuffer-do-sort-by-project-file-relative)))
 
+;;;###autoload
+(defun my/reindent-to-2-spaces (start end &optional from)
+  "Reindent region (or whole buffer) from FROM-space levels to 2-space levels.
+Tabs are converted first. FROM defaults to 4; with \\[universal-argument], ask for it."
+  (interactive
+   (let ((from (if current-prefix-arg
+                   (read-number "Current indent width: " 4)
+                 4)))
+     (if (use-region-p)
+         (list (region-beginning) (region-end) from)
+       (list (point-min) (point-max) from))))
+  (let ((from (or from 4))
+        (end-marker (copy-marker end))
+        (indent-tabs-mode nil))
+    (save-excursion
+      (let ((tab-width from))
+        (untabify start end-marker))
+      (goto-char start)
+      (beginning-of-line)
+      (while (and (< (point) end-marker) (not (eobp)))
+        (let ((col (current-indentation)))
+          (when (> col 0)
+            (indent-line-to (+ (* 2 (/ col from))
+                               (% col from)))))
+        (forward-line 1)))
+    (set-marker end-marker nil)
+    (message "Reindented from %d to 2 spaces" from)))
+
 (provide 'utils)
 ;;; utils.el ends here
