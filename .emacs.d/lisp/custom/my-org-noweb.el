@@ -8,7 +8,7 @@
 ;; - Src blocks get a fixed-width frame; long lines are wrapped inside it
 ;;   with display-only breaks.
 ;; - TAB after `<<' completes property names, annotated with their values.
-;; - `my/org-src-block-copy-osc52' copies a src block with every reference
+;; - `my/org-src-block-copy' copies a src block with every reference
 ;;   resolved.
 
 ;;; Code:
@@ -263,7 +263,7 @@ LANG is the block language or nil.  PROPS is the property table."
 ;;;; Copy
 
 ;;;###autoload
-(defun my/org-src-block-copy-osc52 ()
+(defun my/org-src-block-copy ()
   "Copy the src block at point to the clipboard, fully resolved.
 Expands `:var' and noweb references with `org-babel-expand-src-block',
 then `<<name>>' references defined as property lines."

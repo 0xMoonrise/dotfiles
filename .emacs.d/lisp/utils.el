@@ -16,17 +16,53 @@
 
 ;;;; Clipboard
 
+(defvar my/clipboard-programs
+  '((:env "WAYLAND_DISPLAY" :command ("wl-copy" "--type" "text/plain"))
+    (:env "DISPLAY"         :command ("xclip" "-in" "-selection" "clipboard"))
+    (:local t               :command ("pbcopy")))
+  "Clipboard programs, in the order `my/clipboard-copy-smart' tries them.
+:command is the program and its arguments; it gets the text on stdin.
+:env names a variable that must be set for the program to be usable.
+:local means skip it over SSH, where it would fill the remote clipboard.")
+
+(defun my/--clipboard-run (program text)
+  "Send TEXT to PROGRAM, an entry of `my/clipboard-programs'.
+Return non-nil only if PROGRAM is usable here and succeeded."
+  (let ((env (plist-get program :env))
+        (command (plist-get program :command))
+        (coding-system-for-write 'utf-8-unix)
+        (default-directory "/"))        ; the buffer's may be gone or remote
+    (and (or (null env) (not (member (getenv env) '(nil ""))))
+         (not (and (plist-get program :local) (getenv "SSH_CONNECTION")))
+         (executable-find (car command))
+         ;; Discard output: wl-copy and xclip stay in the background, and
+         ;; capturing it would block Emacs until they exit.
+         (eq 0 (ignore-errors
+                 (apply #'call-process-region text nil (car command)
+                        nil nil nil (cdr command)))))))
+
+(defun my/--clipboard-osc52 (text)
+  "Send TEXT to the terminal's clipboard with an OSC 52 sequence."
+  (send-string-to-terminal
+   (format "\e]52;c;%s\a"
+           (base64-encode-string (encode-coding-string text 'utf-8) t))))
+
 (defun my/clipboard-copy-smart (text)
   "Copy TEXT to the kill ring and the system clipboard.
-Uses OSC 52 in a terminal; under a graphical display `kill-new'
-already reaches the GUI clipboard."
+In a terminal, use the first of `my/clipboard-programs' that works,
+or OSC 52 if none does.  Under a graphical display `kill-new' already
+reaches the GUI clipboard."
   (kill-new text)
   (unless (display-graphic-p)
-    (let ((encoded (base64-encode-string (encode-coding-string text 'utf-8) t)))
-      (send-string-to-terminal (format "\e]52;c;%s\a" encoded)))))
+    ;; With emacsclient, use the client's environment, not the daemon's.
+    (let ((process-environment (or (frame-parameter nil 'environment)
+                                   process-environment)))
+      (or (seq-some (lambda (program) (my/--clipboard-run program text))
+                    my/clipboard-programs)
+          (my/--clipboard-osc52 text)))))
 
 ;;;###autoload
-(defun my/copy-region-to-clipboard-osc52 (start end)
+(defun my/copy-region-to-clipboard (start end)
   "Copy the region from START to END to the system clipboard."
   (interactive "r")
   (let ((text (buffer-substring-no-properties start end)))
