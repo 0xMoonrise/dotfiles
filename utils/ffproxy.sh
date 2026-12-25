@@ -96,4 +96,4 @@ certutil -A -a -n "Proxy CA" -t "C,," -i "$P/ca.pem" -d "sql:$P"
 # Lets release builds honor the services.settings.server override
 export MOZ_REMOTE_SETTINGS_DEVTOOLS=1
 
-firefox --new-instance --profile "$P" "${1:-about:blank}"
+firefox --name ffproxy --class ffproxy --new-instance --profile "$P" "${1:-about:blank}"
