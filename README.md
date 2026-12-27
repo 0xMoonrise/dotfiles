@@ -133,6 +133,37 @@ journalctl -u drm-redetect.service -f
 ```
 `inactive (dead)` / `static` in `systemctl status` is normal for a oneshot unit.
 
+### Auto Power State Switching
+
+```bash
+sudo tee /etc/udev/rules.d/99-power-auto.rules >/dev/null <<'EOF'
+# Charger plugged in: performance
+SUBSYSTEM=="power_supply", ACTION=="change", ATTR{type}=="Mains", ATTR{online}=="1", RUN+="/usr/bin/systemd-run --no-block --collect /usr/bin/busctl set-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile s performance"
+
+# Charger unplugged: power-saver
+SUBSYSTEM=="power_supply", ACTION=="change", ATTR{type}=="Mains", ATTR{online}=="0", RUN+="/usr/bin/systemd-run --no-block --collect /usr/bin/busctl set-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile s power-saver"
+EOF
+```
+
+Load the rules and apply them now
+
+```bash
+sudo udevadm control --reload
+sudo udevadm trigger --subsystem-match=power_supply --action=change
+```
+
+troubleshoot
+
+```bash
+journalctl -b | grep -iE "busctl|systemd-run|avc"
+```
+
+service
+
+```bash
+busctl list | grep -i powerprofiles
+```
+
 ### Off-topic
 
 ```bash
