@@ -103,18 +103,9 @@ ps-mem() {
     done
 }
 
-
 if [[ $- == *i* ]] &&
    [[ -z "$TMUX" ]] &&
-   {
-       [[ "$HOSTNAME" == "server-01" ]] ||
-       [[ -n "$SSH_CONNECTION" ]]
-   }
+   [[ -z "$SSH_CONNECTION" ]]
 then
-    if tmux has-session -t base 2>/dev/null; then
-        tmux attach-session -t base
-    else
-        tmux new-session -s base
-    fi
+    tmux new-session -A -s base
 fi
-
