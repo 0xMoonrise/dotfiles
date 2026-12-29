@@ -82,6 +82,11 @@
         ([backtab] . corfu-previous)
         ("RET"     . corfu-insert)))
 
+(use-package corfu-terminal
+  :ensure t
+  :if (not (featurep 'tty-child-frames)) ; built into Emacs 31
+  :hook (corfu-mode . corfu-terminal-mode))
+
 (use-package cape
   :init
   (add-hook 'completion-at-point-functions #'cape-file t))
@@ -199,6 +204,12 @@
 
 (use-package move-text
   :commands (move-text-up move-text-down))
+
+(use-package req-mode
+  :ensure nil
+  :load-path "lisp/custom"
+  :mode "\\.req\\'"
+  :commands (req-mode req-scratch))
 
 (provide 'config)
 ;;; config.el ends here
