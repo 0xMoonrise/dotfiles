@@ -466,8 +466,9 @@ The match data covers the header: group 1 is the name, 2 the value."
 
 (defun req--decode (string)
   "Decode a percent-encoded form STRING."
+  ;; The -unix variant keeps %0D%0A as CRLF.
   (decode-coding-string (url-unhex-string (string-replace "+" " " string) t)
-                        'utf-8))
+                        'utf-8-unix))
 
 (defun req--form-parse (text)
   "Parse urlencoded TEXT into a list of (NAME . VALUE)."
@@ -1896,15 +1897,173 @@ HOST becomes the Host of the request being replaced.")
      (concat (string-replace "Host: HOST" (concat "Host: " host) text)
              (unless (string-search "\n\n" text) "\n\n")))))
 
-(defun req-url-encode-region (beg end)
-  "Percent-encode the text between BEG and END."
-  (interactive "*r")
-  (req--replace-region beg end (url-hexify-string (buffer-substring-no-properties beg end))))
+;;;; Decoding and encoding
 
-(defun req-url-decode-region (beg end)
-  "Decode the percent-encoded text between BEG and END."
-  (interactive "*r")
-  (req--replace-region beg end (req--decode (buffer-substring-no-properties beg end))))
+(defconst req--value-chars "^ \t\r\n&=?;,\"'<>"
+  "Characters of a value, for `skip-chars-forward'.")
+
+(defvar mm-url-html-entities)
+
+(defun req--bytes-to-text (bytes)
+  "Decode BYTES as UTF-8, or signal an error if they are not text."
+  ;; The -unix variant keeps CRLF as it is.
+  (let ((text (decode-coding-string bytes 'utf-8-unix)))
+    (when (string-match-p "[\x3fff80-\x3fffff]" text)
+      (user-error "The result is binary, not text"))
+    text))
+
+(defun req--text-to-bytes (text)
+  "Encode TEXT as UTF-8."
+  (encode-coding-string text 'utf-8-unix))
+
+(defun req--base64-decode (string)
+  "Decode base64 STRING, which may be URL-safe, unpadded or percent-encoded."
+  (let* ((text (if (string-search "%" string) (url-unhex-string string t) string))
+         (text (replace-regexp-in-string "[ \t\r\n]+\\|=+[ \t\r\n]*\\'" "" text))
+         (text (string-replace "_" "/" (string-replace "-" "+" text)))
+         (text (concat text (make-string (mod (- (length text)) 4) ?=))))
+    (req--bytes-to-text (condition-case nil (base64-decode-string text)
+                          (error (user-error "Not valid base64"))))))
+
+(defun req--base64-encode (string)
+  "Encode STRING as base64."
+  (base64-encode-string (req--text-to-bytes string) t))
+
+(defun req--base64url-encode (string)
+  "Encode STRING as URL-safe base64 without padding, as in a JWT."
+  (base64url-encode-string (req--text-to-bytes string) t))
+
+(defun req--html-decode (string)
+  "Decode the HTML entities of STRING; unknown ones are left alone."
+  (require 'mm-url)
+  (let ((case-fold-search nil))
+    (replace-regexp-in-string
+     "&\\(?:#\\([0-9]+\\)\\|#[xX]\\([[:xdigit:]]+\\)\\|\\([[:alpha:]][[:alnum:]]*\\)\\);"
+     (lambda (m)
+       (let ((code (cond ((match-string 1 m) (string-to-number (match-string 1 m)))
+                         ((match-string 2 m) (string-to-number (match-string 2 m) 16))
+                         ((equal m "&apos;") ?')
+                         (t (alist-get (intern (match-string 3 m)) mm-url-html-entities)))))
+         (req--code-to-string code m)))
+     string t t)))
+
+(defun req--html-encode (string)
+  "Escape the characters of STRING that are special in HTML."
+  (replace-regexp-in-string
+   "[&<>\"']"
+   (lambda (m) (pcase m ("&" "&amp;") ("<" "&lt;") (">" "&gt;") ("\"" "&quot;") (_ "&#39;")))
+   string t t))
+
+(defun req--code-to-string (code fallback)
+  "Return the character CODE as a string, or FALLBACK if it is not valid."
+  (if (and code (<= code #x10ffff) (not (<= #xd800 code #xdfff)))
+      (string code) fallback))
+
+(defun req--unicode-decode (string)
+  "Decode the \\uXXXX and \\u{X} escapes of STRING, including surrogate pairs."
+  (let ((case-fold-search nil))
+    (replace-regexp-in-string
+     (concat "\\\\u\\(?:\\([dD][89abAB][[:xdigit:]]\\{2\\}\\)\\\\u\\([dD][c-fC-F][[:xdigit:]]\\{2\\}\\)"
+             "\\|\\([[:xdigit:]]\\{4\\}\\)\\|{\\([[:xdigit:]]+\\)}\\)")
+     (lambda (m)
+       (let ((high (match-string 1 m)) (low (match-string 2 m))
+             (single (or (match-string 3 m) (match-string 4 m))))
+         (req--code-to-string
+          (if high (+ #x10000 (ash (- (string-to-number high 16) #xd800) 10)
+                      (- (string-to-number low 16) #xdc00))
+            (string-to-number single 16))
+          m)))
+     string t t)))
+
+(defun req--unicode-encode (string)
+  "Write STRING with \\uXXXX escapes, except for ASCII letters and digits."
+  (mapconcat (lambda (c)
+               (cond ((or (<= ?a c ?z) (<= ?A c ?Z) (<= ?0 c ?9)) (string c))
+                     ((< c #x10000) (format "\\u%04x" c))
+                     (t (let ((c (- c #x10000)))
+                          (format "\\u%04x\\u%04x" (+ #xd800 (ash c -10))
+                                  (+ #xdc00 (logand c #x3ff)))))))
+             string ""))
+
+(defun req--hex-decode (string)
+  "Decode hexadecimal STRING, such as 6162, 0x6162, \\x61\\x62 or 61 62."
+  (let ((hex (replace-regexp-in-string "\\\\x\\|0x\\|[ \t\r\n:]+" "" string)))
+    (unless (and (cl-evenp (length hex)) (string-match-p "\\`[[:xdigit:]]+\\'" hex))
+      (user-error "Not valid hexadecimal"))
+    (req--bytes-to-text
+     (apply #'unibyte-string
+            (cl-loop for i from 0 below (length hex) by 2
+                     collect (string-to-number (substring hex i (+ i 2)) 16))))))
+
+(defun req--hex-encode (string)
+  "Write the UTF-8 bytes of STRING in hexadecimal."
+  (mapconcat (lambda (b) (format "%02x" b)) (req--text-to-bytes string) ""))
+
+(defvar req-codecs
+  '(("URL" :decode req--decode :encode url-hexify-string)
+    ("Base64" :decode req--base64-decode :encode req--base64-encode
+     :chars "-A-Za-z0-9+/_%" :padded t)
+    ("Base64 URL-safe" :encode req--base64url-encode)
+    ;; Only the escapes change, so these can take a whole text with spaces.
+    ("HTML entities" :decode req--html-decode :encode req--html-encode
+     :chars "^\"<>\r\n")
+    ("Unicode \\uXXXX" :decode req--unicode-decode :encode req--unicode-encode
+     :chars "^\"<>&=\r\n")
+    ("Hex" :decode req--hex-decode :encode req--hex-encode
+     :chars "0-9A-Fa-fx\\\\"))
+  "Formats offered by `req-decode' and `req-encode', as (NAME . PLIST).
+:decode and :encode are functions from string to string; a format is only
+offered for those it has.  :chars are the characters of an encoded value, for
+`skip-chars-forward', and :padded means that it may end in `=' signs.")
+
+(defun req--value-bounds (chars &optional padded)
+  "Return (BEG . END) of the run of CHARS at point.
+If PADDED, the run may end in `=' signs."
+  (save-excursion
+    ;; On the padding, or right after it, the text is behind point.
+    (when (and padded (= 0 (save-excursion (skip-chars-forward chars))))
+      (skip-chars-backward "="))
+    (skip-chars-backward chars)
+    (let ((beg (point)))
+      (skip-chars-forward chars)
+      (when (= beg (point)) (user-error "There is no value at point"))
+      (when padded (skip-chars-forward "="))
+      (cons beg (point)))))
+
+(defun req--recode (action prompt)
+  "Ask for a format with PROMPT and apply its ACTION, :decode or :encode.
+Use the region if it is active, or else the value at point."
+  (barf-if-buffer-read-only)
+  (let* ((region (and (use-region-p) (cons (region-beginning) (region-end))))
+         (name (req--prompt prompt
+                            (cl-loop for (name . codec) in req-codecs
+                                     when (plist-get codec action) collect name)
+                            'req-codec t))
+         (codec (or (cdr (assoc name req-codecs)) (user-error "No format chosen")))
+         (bounds (or region
+                     (if (eq action :decode)
+                         (req--value-bounds (or (plist-get codec :chars) req--value-chars)
+                                            (plist-get codec :padded))
+                       (req--value-bounds req--value-chars))))
+         (old (buffer-substring-no-properties (car bounds) (cdr bounds)))
+         (new (funcall (plist-get codec action) old)))
+    (if (equal old new)
+        (message "%s: nothing to change" name)
+      (req--replace-region (car bounds) (cdr bounds) new))))
+
+(defun req-decode ()
+  "Decode the region, or the value at point, from a format you choose.
+See `req-codecs'."
+  (interactive)
+  (req--recode :decode "Decode: "))
+
+(defun req-encode ()
+  "Encode the region, or the value at point, in a format you choose.
+See `req-codecs'."
+  (interactive)
+  (req--recode :encode "Encode: "))
+
+;;;; Indentation
 
 (defun req--indent-line ()
   "Indent a line of a JSON or XML body; leave everything else alone."
@@ -2043,8 +2202,8 @@ HOST becomes the Host of the request being replaced.")
   "C-c C-a" #'req-toggle-auto-adapt
   "C-c C-f" #'req-format-body
   "C-c C-s" #'req-toggle-format-on-save
-  "C-c C-e" #'req-url-encode-region
-  "C-c C-u" #'req-url-decode-region
+  "C-c d" #'req-decode
+  "C-c e" #'req-encode
   "C-c C-w" #'req-copy-as-curl
   "C-c C-y" #'req-import-curl)
 
