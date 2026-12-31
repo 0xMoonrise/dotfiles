@@ -209,7 +209,11 @@
   :ensure nil
   :load-path "lisp/custom"
   :mode "\\.req\\'"
-  :commands (req-mode req-scratch))
+  :commands (req-mode req-response-mode req-scratch)
+  :init
+  (with-eval-after-load 'org-src
+    (add-to-list 'org-src-lang-modes '("request" . req))
+    (add-to-list 'org-src-lang-modes '("response" . req-response))))
 
 (provide 'config)
 ;;; config.el ends here

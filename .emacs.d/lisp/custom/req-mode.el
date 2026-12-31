@@ -1,6 +1,6 @@
 ;;; req-mode.el --- Edit and adapt raw HTTP requests -*- lexical-binding: t; -*-
 
-;; Version: 0.5.0
+;; Version: 0.6.0
 ;; Package-Requires: ((emacs "29.1"))
 ;; Keywords: comm, tools, http
 
@@ -31,6 +31,13 @@
 ;; It happens when point leaves the token, when a completion is accepted, or
 ;; after `req-adapt-delay' idle seconds.  It is a single undo step, and going
 ;; back without touching the parameters restores the original text exactly.
+;;
+;; `req-response-mode' gives responses the same colours.  To use both in Org
+;; source blocks named "request" and "response":
+;;
+;;   (with-eval-after-load 'org-src
+;;     (add-to-list 'org-src-lang-modes '("request" . req))
+;;     (add-to-list 'org-src-lang-modes '("response" . req-response)))
 ;;
 ;; Completion is plain `completion-at-point', so Corfu picks it up by itself.
 
@@ -116,6 +123,12 @@ A root element seen earlier in the buffer takes precedence."
   "Face for parameter values and JSON strings.")
 (defface req-literal '((t :inherit font-lock-constant-face))
   "Face for JSON numbers and literals.")
+(defface req-status-ok '((t :inherit success))
+  "Face for 2xx status codes.")
+(defface req-status-other '((t :inherit warning))
+  "Face for 1xx and 3xx status codes.")
+(defface req-status-error '((t :inherit error))
+  "Face for 4xx and 5xx status codes.")
 (defface req-delimiter '((t :inherit shadow))
   "Face for `?', `&' and `='.")
 ;;;; Completion data
@@ -260,8 +273,18 @@ A root element seen earlier in the buffer takes precedence."
 
 (defconst req--token "[-!$%&'*+.^_`|~0-9A-Za-z]+")
 (defconst req--header-re (concat "\\(" req--token "\\):[ \t]*\\(.*?\\)[ \t\r]*$"))
+(defvar-local req--response nil
+  "Non-nil if this buffer holds a response instead of a request.")
+
+(defun req--body-limit ()
+  "Return where the body ends.
+One newline at the end of the buffer is not part of it."
+  (if (eq (char-before (point-max)) ?\n) (1- (point-max)) (point-max)))
+
 (defun req--parse ()
-  "Parse the request in this buffer, or return nil."
+  "Parse the request in this buffer, or return nil.
+A response has its protocol as the method and its status as the target.  If
+it has no status line, everything is the body."
   (save-match-data
     (save-excursion
       (save-restriction
@@ -269,30 +292,36 @@ A root element seen earlier in the buffer takes precedence."
         (goto-char (point-min))
         (skip-chars-forward " \t\r\n")
         (beginning-of-line)
-        (when (and (not (eobp))
-                   (looking-at "\\([^ \t\r\n]*\\)[ \t]*\\(.*?\\)\\(?:[ \t]+\\(HTTP/[0-9.]+\\)\\)?[ \t\r]*$"))
-          (let ((r (make-req--request
-                    :line-beg (point)
-                    :method (match-string-no-properties 1)
-                    :method-end (match-end 1)
-                    :url (match-string-no-properties 2)
-                    :url-beg (match-beginning 2) :url-end (match-end 2)
-                    :version (match-string-no-properties 3)
-                    :version-beg (match-beginning 3))))
-            (forward-line 1)
-            (setf (req--r-headers-beg r) (point))
-            (while (not (or (eobp) (looking-at "[ \t\r]*$")))
-              (forward-line 1))
-            (setf (req--r-headers-end r) (point))
-            (unless (eobp)
+        ;; Org indents the contents of its source blocks.
+        (when (looking-at "[ \t]+\\(?:[A-Z]+\\|HTTP/[0-9.]+\\)[ \t]")
+          (skip-chars-forward " \t"))
+        (if (and req--response (not (eobp)) (not (looking-at-p "HTTP/")))
+            (make-req--request
+             :line-beg (point) :method "" :method-end (point)
+             :url "" :url-beg (point) :url-end (point)
+             :headers-beg (point) :headers-end (point)
+             :body-beg (point) :body-end (req--body-limit))
+          (when (and (not (eobp))
+                     (looking-at "\\([^ \t\r\n]*\\)[ \t]*\\(.*?\\)\\(?:[ \t]+\\(HTTP/[0-9.]+\\)\\)?[ \t\r]*$"))
+            (let ((r (make-req--request
+                      :line-beg (point)
+                      :method (match-string-no-properties 1)
+                      :method-end (match-end 1)
+                      :url (match-string-no-properties 2)
+                      :url-beg (match-beginning 2) :url-end (match-end 2)
+                      :version (match-string-no-properties 3)
+                      :version-beg (match-beginning 3))))
               (forward-line 1)
-              ;; One newline at the end of the file is not part of the body.
-              (let ((end (if (eq (char-before (point-max)) ?\n)
-                             (1- (point-max)) (point-max))))
+              (setf (req--r-headers-beg r) (point))
+              (while (not (or (eobp) (looking-at "[ \t\r]*$")))
+                (forward-line 1))
+              (setf (req--r-headers-end r) (point))
+              (unless (eobp)
+                (forward-line 1)
                 (unless (looking-at-p "[ \t\r\n]*\\'")
                   (setf (req--r-body-beg r) (point)
-                        (req--r-body-end r) end))))
-            r))))))
+                        (req--r-body-end r) (req--body-limit))))
+              r)))))))
 
 (defun req--parse-or-error ()
   "Like `req--parse', but signal an error if there is no request."
@@ -1258,7 +1287,7 @@ CATEGORY and REQUIRE-MATCH are as usual.  Emacs 31 lists them right away."
       (car stack))))
 
 (defun req-completion-at-point ()
-  "Complete methods, header names, header values "
+  "Complete methods, header names, header values and closing XML tags."
   (save-match-data
     (let ((bol (line-beginning-position)) (eol (line-end-position))
           (pt (point)) (r (req--parse)) (case-fold-search t))
@@ -1423,6 +1452,7 @@ CATEGORY and REQUIRE-MATCH are as usual.  Emacs 31 lists them right away."
   (goto-char beg)
   (beginning-of-line)
   (while (< (point) end)
+    (skip-chars-forward " \t")
     (when (looking-at req--header-re)
       (req--paint (match-beginning 1) (match-end 1) 'req-header-name)
       (req--paint (match-beginning 2) (match-end 2) 'req-header-value))
@@ -1438,7 +1468,11 @@ CATEGORY and REQUIRE-MATCH are as usual.  Emacs 31 lists them right away."
       ('graphql (req--paint-graphql beg end))
       ('form
        (req--paint-params beg end)
-       (when req-pretty-forms
+       (when (and req-pretty-forms
+                  ;; Only in a buffer the user sees.  Org highlights its blocks
+                  ;; in a hidden one, where this mode is off, and would copy
+                  ;; the line breaks from it.
+                  font-lock-mode)
          (goto-char beg)
          (while (search-forward "&" end t)
            (put-text-property (1- (point)) (point) 'display "&\n")))))))
@@ -1448,10 +1482,18 @@ CATEGORY and REQUIRE-MATCH are as usual.  Emacs 31 lists them right away."
   (let ((from (line-beginning-position)))
     (when-let* ((r (req--parse)))
       (when (<= from (req--r-line-beg r) limit)
-        (req--paint (req--r-line-beg r) (req--r-method-end r)
-                    (if (member (req--r-method r) req-methods)
-                        'req-method 'req-unknown-method))
-        (req--paint (req--r-url-beg r) (req--r-url-end r) 'req-url)
+        (if (string-prefix-p "HTTP/" (req--r-method r))
+            (progn
+              (req--paint (req--r-line-beg r) (req--r-method-end r) 'req-version)
+              (req--paint (req--r-url-beg r) (req--r-url-end r)
+                          (pcase (string-to-char (req--r-url r))
+                            (?2 'req-status-ok)
+                            ((or ?1 ?3) 'req-status-other)
+                            (_ 'req-status-error))))
+          (req--paint (req--r-line-beg r) (req--r-method-end r)
+                      (if (member (req--r-method r) req-methods)
+                          'req-method 'req-unknown-method))
+          (req--paint (req--r-url-beg r) (req--r-url-end r) 'req-url))
         (when-let* ((i (string-search "?" (req--r-url r)))
                     (q (+ (req--r-url-beg r) i)))
           (req--paint q (1+ q) 'req-delimiter)
@@ -1832,7 +1874,7 @@ would undo it."
          (req--inhibit t))
     (unless (equal new body) (req--replace-body new))
     (req--sync-content-length)
-    (when (and compact req-format-on-save)
+    (when (and compact req-format-on-save (not req--response))
       (setq-local req-format-on-save nil)
       (message "Minified; format on save is now off in this buffer"))))
 
@@ -2216,11 +2258,8 @@ See `req-codecs'."
     table)
   "Syntax table for `req-mode'.")
 
-;;;###autoload
-(define-derived-mode req-mode prog-mode "Req"
-  "Major mode for editing raw HTTP requests.
-
-\\{req-mode-map}"
+(defun req--setup ()
+  "Set what requests and responses have in common."
   (setq-local indent-line-function #'req--indent-line
               ;; Saving must not add or remove bytes of the request.
               require-final-newline nil
@@ -2233,7 +2272,14 @@ See `req-codecs'."
               filter-buffer-substring-function
               (lambda (beg end &optional delete)
                 (substring-no-properties
-                 (buffer-substring--filter beg end delete))))
+                 (buffer-substring--filter beg end delete)))))
+
+;;;###autoload
+(define-derived-mode req-mode prog-mode "Req"
+  "Major mode for editing raw HTTP requests.
+
+\\{req-mode-map}"
+  (req--setup)
   (add-hook 'before-save-hook #'req--format-before-save nil t)
   (add-hook 'completion-at-point-functions #'req-completion-at-point nil t)
   (add-hook 'flymake-diagnostic-functions #'req-flymake nil t)
@@ -2241,6 +2287,23 @@ See `req-codecs'."
   (add-hook 'before-change-functions #'req--before-change nil t)
   (add-hook 'after-change-functions #'req--after-change nil t)
   (add-hook 'post-command-hook #'req--post-command nil t))
+
+(defvar-keymap req-response-mode-map
+  :doc "Keymap for `req-response-mode'."
+  "C-c C-f" #'req-format-body
+  "C-c d" #'req-decode
+  "C-c e" #'req-encode)
+
+;;;###autoload
+(define-derived-mode req-response-mode prog-mode "Req-Response"
+  "Major mode for raw HTTP responses, or only their bodies.
+
+\\{req-response-mode-map}"
+  :syntax-table req-mode-syntax-table
+  (setq req--response t)
+  ;; A response is a record of what the server said.
+  (setq-local req-auto-content-length nil)
+  (req--setup))
 
 ;;;###autoload
 (defun req-scratch ()
