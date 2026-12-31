@@ -68,11 +68,8 @@ if status is-interactive
     test $hostname = "server-01"
     or not set -q SSH_CONNECTION
   end
-  if tmux has-session -t base 2>/dev/null
-    tmux attach
-  else
-    tmux new -s base
-  end
+  # Name the session: a plain `attach` could land in the "emacs" one
+  tmux new-session -A -s base
 end
 
 function envsource
