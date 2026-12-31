@@ -3,11 +3,11 @@
 ;;; Commentary:
 ;; Code used by config.el and keybindings.el: clipboard, editing,
 ;; navigation, buffers, config files and development helpers, plus the
-;; hook functions named in config.el.  Org commands live in
-;; my-org.el; the <<name>> overlay system in custom/my-org-noweb.el.
+;; hook functions named in config.el and init.el.  Org commands live in my-org.el; the <<name>>
+;; overlay system in modes/my-org-noweb.el.
 ;;
-;; Commands and hook functions carry autoload cookies: init.el collects
-;; them in lisp/.loaddefs.el, so this file loads on first use, not at
+;; Commands and hook functions carry autoload cookies, which Emacs
+;; collects from user-lisp/, so this file loads on first use, not at
 ;; startup.
 
 ;;; Code:
@@ -297,21 +297,17 @@ RET switches to the buffer; C-<arrow> opens it in a split on that side."
 ;;;; Config files
 
 (defun my/--config-files ()
-  "Return an alist (NAME . PATH) of Emacs config files, sorted by NAME.
-NAME is relative to `user-emacs-directory'.  Files under lisp/custom/
-are excluded."
-  (let* ((root user-emacs-directory)
-         (excluded (directory-file-name (expand-file-name "lisp/custom" root)))
-         (top (seq-filter #'file-exists-p
-                          (mapcar (lambda (f) (expand-file-name f root))
-                                  '("early-init.el" "init.el"))))
-         (lisp (directory-files-recursively
-                (expand-file-name "lisp" root) "\\.el\\'" nil
-                (lambda (dir)
-                  (not (string= (directory-file-name dir) excluded))))))
-    (sort (mapcar (lambda (path) (cons (file-relative-name path root) path))
-                  (append top lisp))
-          (lambda (a b) (string< (car a) (car b))))))
+  "Return an alist (NAME . PATH) of every Emacs config file.
+NAME is relative to `user-emacs-directory'.  The files loaded at
+startup come first, in that order, then those in user-lisp/.  Generated
+files, whose names start with a dot, are left out."
+  (let ((root user-emacs-directory))
+    (mapcar (lambda (path) (cons (file-relative-name path root) path))
+            (append
+             (mapcar (lambda (name) (expand-file-name name root))
+                     '("early-init.el" "init.el" "config.el" "keybindings.el"))
+             (directory-files-recursively user-lisp-directory
+                                          "\\`[^.].*\\.el\\'")))))
 
 (declare-function lm-summary "lisp-mnt")
 
@@ -326,22 +322,14 @@ Each annotation is the file's summary line (`;;; file --- Summary')."
         (concat (make-string (max 1 (- width (length candidate))) ?\s)
                 summary)))))
 
-(defun my/--config-file-hidden-p (entry)
-  "Non-nil if ENTRY (NAME . PATH) should not be offered.
-Hides files under lisp/custom/, dotfiles (e.g. .loaddefs.el) and
-generated autoload files."
-  (let ((name (car entry)))
-    (or (string-prefix-p "lisp/custom/" name)
-        (string-prefix-p "." (file-name-nondirectory name))
-        (string-match-p "\\(?:loaddefs\\|-autoloads\\)\\.el\\'" name))))
-
 ;;;###autoload
 (defun my/open-config-file ()
-  "Open one of the Emacs config files, annotated with its summary."
+  "Open one of the Emacs config files, annotated with its summary.
+The modes in user-lisp/modes/ are not offered."
   (interactive)
-  (let* ((files (sort (seq-remove #'my/--config-file-hidden-p
-                                  (my/--config-files))
-                      (lambda (a b) (string< (car a) (car b)))))
+  (let* ((files (seq-remove (lambda (file)
+                              (string-prefix-p "user-lisp/modes/" (car file)))
+                            (my/--config-files)))
          (annotate (my/--config-annotator files))
          (table (lambda (string pred action)
                   (if (eq action 'metadata)
@@ -352,17 +340,24 @@ generated autoload files."
          (choice (completing-read "Config file: " table nil t)))
     (find-file (cdr (assoc choice files)))))
 
+(declare-function my-user-lisp-changed-p "early-init")
+
 ;;;###autoload
 (defun my/reload-config ()
-  "Reload init.el and every file under lisp/, lisp/custom/ included.
-Files are loaded explicitly because `require' skips features that
-are already provided.  Reloading is best effort: removed settings and
-hooks stay active until Emacs restarts."
+  "Reload init.el, config.el, keybindings.el and the code in user-lisp/.
+Code from user-lisp/ is compiled if it changed, and reloaded only if it
+was in use: the rest loads fresh when needed.
+Reloading is best effort: early-init.el is skipped, and removed settings
+and hooks stay active until Emacs restarts."
   (interactive)
-  (load user-init-file nil t)
-  (dolist (file (cdr (my/--config-files)))  ; skip early-init.el
-    (unless (string= (car file) "init.el")
-      (load (cdr file) nil t)))
+  (when (my-user-lisp-changed-p)
+    (prepare-user-lisp))
+  (load user-init-file nil t)           ; loads config.el and keybindings.el
+  (pcase-dolist (`(,name . ,path) (my/--config-files))
+    (when (and (string-prefix-p "user-lisp/" name)
+               (featurep (intern (file-name-base path))))
+      ;; Without the extension, so the compiled file is used.
+      (load (file-name-sans-extension path) nil t)))
   (message "Config reloaded"))
 
 ;;;; Development
@@ -402,6 +397,21 @@ hooks stay active until Emacs restarts."
     (message "Breakpoint copied: %s" breakpoint)))
 
 ;;;; Hook functions (named in config.el and init.el)
+
+(defvar vertico--input)
+(declare-function vertico--protect "vertico")
+(declare-function vertico--update "vertico")
+
+;;;###autoload
+(defun my/vertico-first-draw ()
+  "Make sure that a prompt always opens with its candidates.
+Advice to run before `vertico--exhibit', which draws nothing while input
+is pending and waits for the next command.  Terminals send input that
+never becomes a command, such as focus reports, and the list then stays
+hidden until a key is pressed.  So compute the first list regardless of
+pending input; later updates, while typing, remain interruptible."
+  (when (eq vertico--input t)           ; t until the first list is computed
+    (vertico--protect #'vertico--update)))
 
 ;;;###autoload
 (defun my/disable-line-numbers ()

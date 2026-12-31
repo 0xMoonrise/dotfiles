@@ -1,5 +1,6 @@
 export TERM=xterm-256color
 export PKG_CONFIG_PATH="/usr/local/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+export PATH="$HOME/.local/bin:$PATH"
 
 path_add() {
     local dir="$1"

@@ -4,8 +4,8 @@
 ;; Every package and built-in feature configured with use-package,
 ;; grouped by area.  Everything is deferred by default
 ;; (`use-package-always-defer' in init.el); packages that must load at
-;; startup say `:demand t'.  Functions referenced here live in utils.el
-;; and lisp/custom/, and are autoloaded.
+;; startup say `:demand t'.  Keys go in keybindings.el; the functions
+;; referenced here live in user-lisp/, and are autoloaded.
 
 ;;; Code:
 
@@ -40,8 +40,13 @@
   :demand t
   :config
   (load-theme 'spolsky t)
-  (set-face-background 'vertical-border "gray20")
-  (set-face-attribute 'default nil :background "black" :foreground "white")
+  ;; Spolsky's background is dark blue.  Change it in the theme itself:
+  ;; `set-face-attribute' is lost whenever Emacs computes the face again.
+  (custom-theme-set-faces
+   'spolsky
+   '(default ((t (:background "black" :foreground "white"))))
+   '(fringe ((t (:background "black"))))
+   '(vertical-border ((t (:background "gray20")))))
   (unless (display-graphic-p)
     (set-terminal-parameter nil 'background-mode 'dark)))
 
@@ -49,7 +54,9 @@
 
 (use-package vertico
   :custom (vertico-count 10)
-  :init (vertico-mode))
+  :init (vertico-mode)
+  :config
+  (advice-add 'vertico--exhibit :before #'my/vertico-first-draw))
 
 (use-package marginalia
   :init (marginalia-mode))
@@ -72,20 +79,7 @@
   (corfu-auto nil)
   (corfu-cycle t)
   (corfu-preselect 'prompt)
-  (corfu-position 'point)
-  :hook ((prog-mode ielm-mode eval-expression-minibuffer-setup) . corfu-mode)
-  :bind
-  (:map corfu-map
-        ("TAB"     . corfu-next)
-        ([tab]     . corfu-next)
-        ("S-TAB"   . corfu-previous)
-        ([backtab] . corfu-previous)
-        ("RET"     . corfu-insert)))
-
-(use-package corfu-terminal
-  :ensure t
-  :if (not (featurep 'tty-child-frames)) ; built into Emacs 31
-  :hook (corfu-mode . corfu-terminal-mode))
+  :hook ((prog-mode ielm-mode eval-expression-minibuffer-setup) . corfu-mode))
 
 (use-package cape
   :init
@@ -106,9 +100,6 @@
   (org-hide-emphasis-markers t)
   (org-hide-block-startup t)
   (org-ellipsis " [...]")
-  ;; The next two are not standard Org options: check with C-h v.
-  (org-ellipsis-with-spaces t)
-  (org-ellipsis-after-blank-lines 1)
   (org-startup-indented t)
   (org-src-fontify-natively t)
   (org-src-preserve-indentation nil)
@@ -122,14 +113,17 @@
   :config
   (require 'org-tempo)
   (set-face-underline 'org-ellipsis nil)
-  ;; "http" src blocks are edited in verb-mode.
-  (add-to-list 'org-src-lang-modes '("http" . verb)))
+  ;; Blocks whose language is not named like its mode.
+  (dolist (lang '(("http"     . verb)
+                  ("request"  . req)
+                  ("response" . req-response)))
+    (add-to-list 'org-src-lang-modes lang)))
 
 (with-eval-after-load 'ob-core
   ;; Never execute "command" blocks by accident.
   (setq org-babel-default-header-args:command '((:eval . "no"))))
 
-(use-package verb)
+(use-package verb)                      ; "http" blocks
 
 ;;;; Programming
 
@@ -140,7 +134,6 @@
   (eglot-autoshutdown t)
   (eglot-connect-timeout 120)
   (eglot-sync-connect nil)
-  (eglot-verbose nil)                   ; not a standard option: check with C-h v
   (eglot-ignored-server-capabilities '(:signatureHelpProvider))
   (eglot-events-buffer-config '(:size 0 :format full))
   :config
@@ -187,7 +180,6 @@
 
 (use-package vterm
   ;; First run compiles a module: sudo dnf install cmake libtool libvterm-devel
-  :commands vterm
   :custom
   (vterm-max-scrollback 10000)
   (vterm-buffer-name "terminal"))
@@ -197,23 +189,10 @@
 
 (use-package dired
   :ensure nil
-  :bind (:map dired-mode-map
-              ("C-w" . dired-up-directory))
   :config
   (put 'dired-find-alternate-file 'disabled nil))
 
-(use-package move-text
-  :commands (move-text-up move-text-down))
-
-(use-package req-mode
-  :ensure nil
-  :load-path "lisp/custom"
-  :mode "\\.req\\'"
-  :commands (req-mode req-response-mode req-scratch)
-  :init
-  (with-eval-after-load 'org-src
-    (add-to-list 'org-src-lang-modes '("request" . req))
-    (add-to-list 'org-src-lang-modes '("response" . req-response))))
+(use-package move-text)
 
 (provide 'config)
 ;;; config.el ends here

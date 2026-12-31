@@ -3,7 +3,7 @@
 ;;; Commentary:
 ;; Runs before the package system and the first frame.
 ;; Only things that must happen that early live here: GC, native-comp
-;; flags, package.el startup options and frame parameters.
+;; flags, package.el startup options, user-lisp/ and frame parameters.
 ;;
 ;; To see which microarchitecture gcc resolves:
 ;;   gcc -march=native -Q --help=target | grep -- '-march='
@@ -13,7 +13,7 @@
 
 ;;;; GC during startup
 
-;; No GC while starting; init.el sets the interactive values.
+;; No GC while starting; the hook sets the interactive values.
 
 (setq gc-cons-threshold most-positive-fixnum
       gc-cons-percentage 0.5)
@@ -85,6 +85,32 @@
       ;; Refreshed automatically after every install/upgrade.
       package-quickstart t)
 
+;;;; User Lisp directory (Emacs 31)
+
+;; Emacs byte-compiles user-lisp/, collects its autoloads and adds it to
+;; `load-path' between this file and init.el.  Doing so loads the compiler
+;; on every startup, so ask for it only when a file changed; otherwise
+;; Emacs just loads the autoloads it already has.
+;;
+;; After upgrading Emacs, run C-u M-x prepare-user-lisp once.
+
+(defun my-user-lisp-changed-p ()
+  "Return non-nil if a file in `user-lisp-directory' needs compiling.
+In that case also delete the autoloads file, so that it is rebuilt.
+Emacs compares it with the date of each file without following symbolic
+links, and setup.sh installs links: it would miss new autoloads."
+  (when (and (file-directory-p user-lisp-directory)
+             (seq-some (lambda (file)
+                         (file-newer-than-file-p file (concat file "c")))
+                       (directory-files-recursively
+                        user-lisp-directory "\\`[^.].*\\.el\\'")))
+    (delete-file (expand-file-name ".user-lisp-autoloads.el"
+                                   user-lisp-directory))
+    t))
+
+(setq user-lisp-directory (locate-user-emacs-file "user-lisp/")
+      user-lisp-auto-scrape (my-user-lisp-changed-p))
+
 ;;;; Warnings
 
 ;; Third-party packages without a lexical-binding cookie (e.g.
@@ -93,6 +119,16 @@
 (with-eval-after-load 'warnings
   (add-to-list 'warning-suppress-types '(files missing-lexbind-cookie))
   (add-to-list 'warning-suppress-log-types '(files missing-lexbind-cookie)))
+
+;; In a terminal, the autoloads of sublime-themes set the background of the
+;; `default' face to nil, which Emacs rejects with a warning each time the
+;; face is computed; Customize may also have saved it in custom.el.  Drop
+;; just that setting.  The background is set in config.el.
+(defun my-drop-nil-background (faces)
+  "Return FACES, arguments of `custom-set-faces', without a nil background."
+  (remove '(default ((t (:background nil)))) faces))
+
+(advice-add 'custom-set-faces :filter-args #'my-drop-nil-background)
 
 ;;;; Frame (before the first frame: no flicker, no resizes)
 

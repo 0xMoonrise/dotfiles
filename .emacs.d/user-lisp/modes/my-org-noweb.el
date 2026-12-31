@@ -333,7 +333,7 @@ then `<<name>>' references defined as property lines."
 
 
 ;;;; Activation
-;; The mode is turned on from init.el (org-mode-hook); TAB completion is
+;; The mode is turned on from config.el (org-mode-hook); TAB completion is
 ;; hooked buffer-locally by the mode itself.
 
 (with-eval-after-load 'org-indent

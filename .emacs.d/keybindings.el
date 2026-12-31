@@ -4,7 +4,8 @@
 ;; Every custom binding, grouped by keymap, using `bind-keys' (built in
 ;; since Emacs 29).  `:package' defers a map's bindings until the
 ;; feature that defines it is loaded.  Only bindings live here: the
-;; commands are in utils.el and lisp/custom/, autoloaded.
+;; commands are in user-lisp/, autoloaded.  The one exception is a mode
+;; of our own, which defines its keymap in its own file.
 ;; M-x describe-personal-keybindings lists them all, including the
 ;; previous binding each one replaced.
 
@@ -26,7 +27,7 @@
  ("C-a"      . move-beginning-of-line)
  ("C-e"      . move-end-of-line)
  ("C-k"      . kill-whole-line)
- ("C-w"      . backward-kill-word)
+ ("C-w"      . kill-region)             ; or the last word: `kill-region-dwim'
  ("C-v"      . yank)
  ("C-c v"    . yank-pop)
  ("C-c c"    . my/copy-region-to-clipboard)
@@ -34,7 +35,7 @@
  ("C-c 2"    . my/insert-braces)
  ("C-c 3"    . my/insert-brackets)
  ("C-c w"    . duplicate-line)
- ("C-x w"    . my/sed)
+ ("C-c s"    . my/sed)                  ; C-x w is the window layout prefix
 
  ;; Navigation
  ("C-s"      . consult-line)
@@ -61,9 +62,8 @@
  ("C-c <down>"  . windmove-down)
 
  ;; Code: xref, Eglot, Flymake
- ("C-r"   . xref-find-definitions)
+ ("C-r"   . xref-find-definitions)      ; M-, goes back
  ("C-x s" . xref-find-references)
- ("C-x r" . xref-go-back)               ; replaces the whole C-x r prefix
  ("C-x f" . eglot-find-implementation)
  ("M-f"   . eglot-format-buffer)
  ("C-c f" . consult-eglot-symbols)
@@ -80,6 +80,20 @@
  ("C-c r" . my/reload-config)
  ("C-c ]" . my/log-entry)
  ("C-c [" . my/open-daily-log))
+
+;;;; Completion popup
+
+(bind-keys :map corfu-map :package corfu
+ ("TAB"     . corfu-next)
+ ([tab]     . corfu-next)
+ ("S-TAB"   . corfu-previous)
+ ([backtab] . corfu-previous)
+ ("RET"     . corfu-insert))
+
+;;;; Dired
+
+(bind-keys :map dired-mode-map :package dired
+ ("C-w" . dired-up-directory))
 
 ;;;; Org
 
@@ -98,7 +112,11 @@
  ("C-b"     . my/org-bold)
  ("C-c 2"   . my/org-underline)
  ("C-c 3"   . my/org-italic)
- ("C-c x"   . tempo-template-org-src))
+ ("C-c x"   . tempo-template-org-src)
+ ;; Global keys that Org hides behind its own.
+ ("C-c t"   . my/sed)                   ; C-c s inserts a heading here
+ ("C-c ]"   . my/log-entry)
+ ("C-c ["   . my/open-daily-log))
 
 ;;;; Magit
 

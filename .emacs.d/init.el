@@ -1,54 +1,32 @@
 ;;; init.el --- Main entry for Emacs config  -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;; Entry point: load path and autoloads, package manager, core editor
-;; defaults, then the modules under lisp/.
+;; Entry point: package manager and core editor defaults, then config.el
+;; and keybindings.el.  Needs Emacs 31.
 ;;
-;;   lisp/config.el       packages and their configuration
-;;   lisp/keybindings.el  every custom keybinding
-;;   lisp/utils.el        helpers, hook functions, general commands
-;;   lisp/my-org.el       Org commands: dates, notes, journal, log
-;;   lisp/custom/         custom modes only:
-;;     my-org-noweb.el    <<name>> overlays and src block frames (minor mode)
-;;     command-mode.el    highlighting for shell commands (major mode)
-;;     nmap-mode.el       highlighting for nmap output (major mode)
+;; Configuration, loaded at startup:
+;;   early-init.el     GC, native-comp, user-lisp/, first frame
+;;   init.el           this file: packages, editor defaults, files
+;;   config.el         every package, with its options and hooks
+;;   keybindings.el    every custom keybinding
 ;;
-;; utils.el, my-org.el and lisp/custom/ are *code*: byte-compiled when
-;; they change (native-comp then compiles them in the background) and
-;; loaded through autoloads, so nothing in them loads until it is used.
-;; config.el and keybindings.el are *configuration*: loaded at startup
-;; as source.
+;; Code, compiled by Emacs and loaded on first use through autoloads:
+;;   user-lisp/utils.el     helpers, hook functions, general commands
+;;   user-lisp/my-org.el    Org commands: dates, notes, journal, log
+;;   user-lisp/modes/       modes of our own:
+;;     my-org-noweb.el        <<name>> overlays and src block frames
+;;     command-mode.el        highlighting for shell commands
+;;     nmap-mode.el           highlighting for nmap output
+;;     req-mode.el            raw HTTP requests and responses
+;;
+;; Where does a new thing go?
+;;   a package, its options and its hooks  -> its `use-package' in config.el
+;;   a key, global or in someone's keymap  -> keybindings.el
+;;   a key of a mode of our own            -> that mode's file
+;;   a function                            -> user-lisp/, with an autoload
+;;                                            cookie if a key or hook uses it
 
 ;;; Code:
-
-;;;; Load path, autoloads and compilation
-
-(let* ((lisp-dir   (locate-user-emacs-file "lisp/"))
-       (custom-dir (expand-file-name "custom/" lisp-dir))
-       (loaddefs   (expand-file-name ".loaddefs.el" lisp-dir))
-       (code       (append
-                    (mapcar (lambda (f) (expand-file-name f lisp-dir))
-                            '("utils.el" "my-org.el"))
-                    (directory-files custom-dir t "\\`[^.#].*\\.el\\'")))
-       (stale      nil))
-  (add-to-list 'load-path lisp-dir)
-  (add-to-list 'load-path custom-dir)
-  ;; Regenerate the autoloads only when a code file changed.
-  (dolist (file code)
-    (when (file-newer-than-file-p file loaddefs)
-      (setq stale t)))
-  (when stale
-    (loaddefs-generate (list lisp-dir custom-dir) loaddefs
-                       (list loaddefs
-                             (expand-file-name "config.el" lisp-dir)
-                             (expand-file-name "keybindings.el" lisp-dir))))
-  (load loaddefs nil t)
-  ;; Compile code files whose .elc is missing or older than the source.
-  ;; The compiler (bytecomp, not autoloaded) loads only when needed.
-  (dolist (file code)
-    (when (file-newer-than-file-p file (concat file "c"))
-      (require 'bytecomp)
-      (byte-compile-file file))))
 
 ;;;; Package manager
 
@@ -73,7 +51,8 @@
 (setq read-process-output-max (* 1024 1024) ; faster LSP I/O
       scroll-step 1
       scroll-conservatively 10000
-      sentence-end-double-space nil)
+      sentence-end-double-space nil
+      kill-region-dwim 'emacs-word)     ; C-w: region, or the last word
 
 (setq-default fill-column 80
               indent-tabs-mode nil
@@ -119,9 +98,10 @@
                 treemacs-mode-hook))
   (add-hook hook #'my/disable-line-numbers))
 
-;;;; Modules
+;;;; Configuration files
 
-(require 'config)
-(require 'keybindings)
+;; Loaded by name: Emacs warns if ~/.emacs.d itself is in `load-path'.
+(load (locate-user-emacs-file "config") nil t)
+(load (locate-user-emacs-file "keybindings") nil t)
 
 ;;; init.el ends here
