@@ -398,21 +398,6 @@ and hooks stay active until Emacs restarts."
 
 ;;;; Hook functions (named in config.el and init.el)
 
-(defvar vertico--input)
-(declare-function vertico--protect "vertico")
-(declare-function vertico--update "vertico")
-
-;;;###autoload
-(defun my/vertico-first-draw ()
-  "Make sure that a prompt always opens with its candidates.
-Advice to run before `vertico--exhibit', which draws nothing while input
-is pending and waits for the next command.  Terminals send input that
-never becomes a command, such as focus reports, and the list then stays
-hidden until a key is pressed.  So compute the first list regardless of
-pending input; later updates, while typing, remain interruptible."
-  (when (eq vertico--input t)           ; t until the first list is computed
-    (vertico--protect #'vertico--update)))
-
 ;;;###autoload
 (defun my/disable-line-numbers ()
   "Turn off line numbers in the current buffer."

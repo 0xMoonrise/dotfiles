@@ -54,9 +54,7 @@
 
 (use-package vertico
   :custom (vertico-count 10)
-  :init (vertico-mode)
-  :config
-  (advice-add 'vertico--exhibit :before #'my/vertico-first-draw))
+  :init (vertico-mode))
 
 (use-package marginalia
   :init (marginalia-mode))
