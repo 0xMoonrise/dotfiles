@@ -25,6 +25,12 @@ PS1='[\u@\h \W]\n\$ '
 bind '"\e[A": history-search-backward'
 bind '"\e[B": history-search-forward'
 
+# Share history between all open shells: at each prompt, save ours and read theirs
+shopt -s histappend
+if [[ "$PROMPT_COMMAND" != *"history -a"* ]]; then
+    PROMPT_COMMAND="history -a; history -n${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+fi
+
 # Use the daemon; without one, or with any option (-Q, --batch...), run Emacs itself
 function emacs {
     if [[ " $*" == *" -"* ]]; then

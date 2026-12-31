@@ -67,6 +67,17 @@ function upload_archive
   curl -v -X POST http://localhost:8080/upload -F "file=@$argv"
 end
 
+# Share history between all open shells: after each command, change a universal
+# variable; every other fish sees the change, even while idle, and reloads
+if status is-interactive
+  function __history_announce --on-event fish_postexec
+    set -U __history_changed $fish_pid-(random)
+  end
+  function __history_sync --on-variable __history_changed
+    history merge
+  end
+end
+
 # Start tmux, unless we are already in one, here or on the machine we ssh from
 if status is-interactive
   and not set -q TMUX
