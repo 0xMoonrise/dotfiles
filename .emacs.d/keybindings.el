@@ -63,6 +63,7 @@
 
  ;; Code: xref, Eglot, Flymake
  ("C-r"   . xref-find-definitions)      ; M-, goes back
+ ("C-x r" . xref-go-back)
  ("C-x s" . xref-find-references)
  ("C-x f" . eglot-find-implementation)
  ("M-f"   . eglot-format-buffer)

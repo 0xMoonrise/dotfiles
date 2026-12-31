@@ -41,7 +41,11 @@ alias emacs='emacsclient --tty'
 alias emacsv='emacsclient --create-frame'
 
 # useful variables
-set -gx TERM xterm-256color
+# Keep tmux's TERM: ssh forwards it, so remote hosts know we are inside tmux
+if not string match -qr '^(tmux|screen)' -- "$TERM"
+  set -gx TERM xterm-256color
+end
+
 # functions and utility code
 function set-inet
   tmux set-option -g update-environment "INET $argv[1]"
@@ -55,9 +59,11 @@ function upload_archive
   curl -v -X POST http://localhost:8080/upload -F "file=@$argv"
 end
 
+# Start tmux, unless we are already in one, here or on the machine we ssh from
 if status is-interactive
   and not set -q TMUX
   and not set -q NO_TMUX
+  and not string match -qr '^(tmux|screen)' -- "$TERM"
   and begin
     test $hostname = "server-01"
     or not set -q SSH_CONNECTION

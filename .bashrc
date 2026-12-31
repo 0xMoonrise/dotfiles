@@ -1,4 +1,5 @@
-export TERM=xterm-256color
+# Keep tmux's TERM: ssh forwards it, so remote hosts know we are inside tmux
+[[ "$TERM" == @(tmux|screen)* ]] || export TERM=xterm-256color
 export PKG_CONFIG_PATH="/usr/local/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 export PATH="$HOME/.local/bin:$PATH"
 
