@@ -25,8 +25,16 @@ PS1='[\u@\h \W]\n\$ '
 bind '"\e[A": history-search-backward'
 bind '"\e[B": history-search-forward'
 
-alias emacs='emacsclient --tty'
-alias emacsv='emacsclient --create-frame'
+# Use the daemon; without one, or with any option (-Q, --batch...), run Emacs itself
+function emacs {
+    if [[ " $*" == *" -"* ]]; then
+        command emacs "$@"
+    else
+        emacsclient --tty --alternate-editor='emacs -nw' "$@"
+    fi
+}
+
+alias emacsv='emacsclient --create-frame --alternate-editor=emacs'
 alias ls='ls --color=auto'
 
 open_crypto() {

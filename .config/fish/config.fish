@@ -37,8 +37,16 @@ bind \cd ''
 set -x PKG_CONFIG_PATH /usr/local/lib/pkgconfig $PKG_CONFIG_PATH
 # quality of life aliases
 
-alias emacs='emacsclient --tty'
-alias emacsv='emacsclient --create-frame'
+# Use the daemon; without one, or with any option (-Q, --batch...), run Emacs itself
+function emacs --wraps emacs
+  if string match -qr '^-' -- $argv
+    command emacs $argv
+  else
+    emacsclient --tty --alternate-editor='emacs -nw' $argv
+  end
+end
+
+alias emacsv='emacsclient --create-frame --alternate-editor=emacs'
 
 # useful variables
 # Keep tmux's TERM: ssh forwards it, so remote hosts know we are inside tmux
