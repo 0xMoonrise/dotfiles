@@ -76,6 +76,16 @@ if status is-interactive
   function __history_sync --on-variable __history_changed
     history merge
   end
+
+  # fish skips a second merge within the same second, so quick commands can be
+  # missed: merge again when Up starts a search
+  functions -q __up_or_search; or functions --copy up-or-search __up_or_search
+  function up-or-search
+    if not commandline --search-mode; and not commandline --paging-mode
+      history merge
+    end
+    __up_or_search
+  end
 end
 
 # Start tmux, unless we are already in one, here or on the machine we ssh from
